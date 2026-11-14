@@ -11,9 +11,12 @@
 	import {
 		framingBox,
 		groupPositionAt,
+		ownPositionAt,
 		segments,
 		sightings,
-		whereEveryoneWas
+		whereEveryoneWas,
+		type Box,
+		type Position
 	} from '#lib/track.ts';
 	import type { TripData } from '#lib/trip.ts';
 
@@ -25,6 +28,9 @@
 	const FACE_SPACING_PX = 26;
 	const SELECTED_WITHIN_MS = 2 * 60 * 60 * 1000;
 	const GLIDE_MS = 500;
+	// Closer together in time than this, pins glide through the moments in
+	// between, following the track, rather than straight to where they end up.
+	const GLIDE_THROUGH_MS = 6 * 60 * 60 * 1000;
 	const FLY_BEYOND_KM = 500; // shorter moves ease, panning and zooming together
 	const MIN_FRAME_DEGREES = 0.04; // about 4 km
 	const LOOSEN = 0.25; // of the box's size, added on each side
@@ -285,9 +291,9 @@
 		);
 		if (somewhere.join() !== unplaced.join()) unplaced = somewhere;
 		// Someone outside the legend only gets a pin if their face says who it is.
-		const shown = (id: number) => travellers.some((person) => person.id === id) || faceOf(id);
+		const pinned = (id: number) => travellers.some((person) => person.id === id) || faceOf(id);
 		const pins = groups.flatMap(({ keys, position }) =>
-			keys.filter(shown).map((id, index, kept) => ({
+			keys.filter(pinned).map((id, index, kept) => ({
 				key: id,
 				position,
 				properties: {
@@ -298,7 +304,43 @@
 				}
 			}))
 		);
-		return { pins, group };
+		return { pins, group, groups };
+	}
+
+	// What to frame for the current item: the people it's about, where the map
+	// can place them, or else wherever its photo was taken. Failing either,
+	// everyone, which on a day we were apart takes in all of us.
+	function framingFor(time: number, groups: ReturnType<typeof nowPins>['groups']) {
+		const item = items[currentIndex(items, { time, item: moment.item })];
+		const recent = item && Math.abs(item.time - time) <= SELECTED_WITHIN_MS;
+		const people = !recent ? [] : item.kind === 'note' ? [item.note.personId] : item.photo.pictured;
+		const place = !recent ? null : item.kind === 'note' ? item.note.place : item.photo.place;
+		const spot: Position | undefined = place ? [place.longitude, place.latitude] : undefined;
+
+		let focus = groups.filter(({ keys }) => keys.some((key) => people.includes(key)));
+		if (focus.length === 0 && spot) {
+			focus = groups.filter(
+				({ position: [longitude, latitude] }) => distanceKm({ longitude, latitude }, place!) <= 30
+			);
+		}
+		if (focus.length === 0) focus = groups;
+
+		const boxes: Box[] = focus.flatMap(({ keys, position }) => [
+			[position, position] as Box,
+			// Only for those whose own fixes place them now. Someone assumed to be
+			// with the group may last have been seen in another city.
+			...keys.flatMap((key): Box[] => {
+				const fixes = sighted.get(key) ?? [];
+				const own = ownPositionAt(fixes, time) && framingBox(fixes, time);
+				return own ? [own] : [];
+			})
+		]);
+		if (spot) boxes.push([spot, spot]);
+		if (boxes.length === 0) return framingBox(data.fixes, time);
+		return boxes.reduce((a, b) => [
+			[Math.min(a[0][0], b[0][0]), Math.min(a[0][1], b[0][1])],
+			[Math.max(a[1][0], b[1][0]), Math.max(a[1][1], b[1][1])]
+		]);
 	}
 
 	function selectedPin(time: number) {
@@ -340,17 +382,13 @@
 
 	function showMoment(time: number, follow: boolean) {
 		if (!map) return;
-		const { pins, group } = nowPins(time);
-		glide(pins);
+		const { group, groups } = nowPins(time);
+		glideTo(time);
 		(map.getSource('selected') as GeoJSONSource).setData(points(selectedPin(time)));
 		if (!follow || !group || readerMoving) return;
 		followTime = time;
 
-		const box = framingBox(data.fixes, time) ?? [group, group];
-		for (const pin of pins) {
-			box[0] = [Math.min(box[0][0], pin.position[0]), Math.min(box[0][1], pin.position[1])];
-			box[1] = [Math.max(box[1][0], pin.position[0]), Math.max(box[1][1], pin.position[1])];
-		}
+		const box = framingFor(time, groups) ?? [group, group];
 		const camera = map.cameraForBounds(loosen(box), { padding: 60, maxZoom: MAX_ZOOM });
 		if (!camera?.center || camera.zoom === undefined) return;
 		const target = { center: camera.center, zoom: camera.zoom };
@@ -417,10 +455,46 @@
 		];
 	}
 
-	// Pins glide to where they're going. A new target picks up from wherever
-	// the last glide had got to.
+	// Pins glide to where they're going. Between moments close in time, they
+	// pass through the moments in between, so that they follow the track instead
+	// of cutting across it. A new target picks up from wherever the last glide
+	// had got to.
 	const shown: Record<number, [number, number]> = {};
 	let glideFrame = 0;
+	let glidedTime: number | undefined;
+	function glideTo(time: number) {
+		const from = glidedTime ?? time;
+		if (Math.abs(time - from) > GLIDE_THROUGH_MS) {
+			glidedTime = time;
+			glide(nowPins(time).pins);
+			return;
+		}
+		cancelAnimationFrame(glideFrame);
+		const start = performance.now();
+		// Blends in from where the pins were over the first part, in case an earlier
+		// glide was cut short, and then follows the track.
+		const startedAt = { ...shown };
+		const step = (now: number) => {
+			if (!map) return;
+			const progress = Math.min(1, (now - start) / GLIDE_MS);
+			const eased = 1 - (1 - progress) ** 3;
+			glidedTime = from + (time - from) * eased;
+			const blend = Math.min(1, progress * 4);
+			const pins = nowPins(glidedTime).pins.map((pin) => {
+				const [lng, lat] = startedAt[pin.key] ?? pin.position;
+				const position: [number, number] = [
+					lng + (pin.position[0] - lng) * blend,
+					lat + (pin.position[1] - lat) * blend
+				];
+				shown[pin.key] = position;
+				return { ...pin, position };
+			});
+			(map.getSource('now') as GeoJSONSource).setData(points(pins));
+			if (progress < 1) glideFrame = requestAnimationFrame(step);
+		};
+		glideFrame = requestAnimationFrame(step);
+	}
+
 	function glide(pins: ReturnType<typeof nowPins>['pins']) {
 		cancelAnimationFrame(glideFrame);
 		const from = Object.fromEntries(pins.map((pin) => [pin.key, shown[pin.key] ?? pin.position]));
