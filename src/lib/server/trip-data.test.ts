@@ -39,4 +39,27 @@ describe('tripData', () => {
 		]);
 		expect(data.people.map((person) => person.name)).toEqual(['Bo', 'Remy']);
 	});
+
+	it('includes who is pictured, and marks only those with points or notes as travellers', () => {
+		const db = openDatabase(':memory:');
+		db.exec(`
+			INSERT INTO people (id, name) VALUES (1, 'Bo'), (2, 'Pat');
+			INSERT INTO track_points (id, occurred_at, latitude, longitude) VALUES (1, 0, 51.5, -0.12);
+			INSERT INTO track_point_people (track_point_id, person_id) VALUES (1, 1);
+			INSERT INTO notes (person_id, occurred_at, body) VALUES (NULL, 0, 'Nobody wrote this');
+			INSERT INTO photos (id, taken_at, kind) VALUES ('together', 0, 'image'), ('empty', 0, 'image');
+			INSERT INTO pictured_people (photo_id, person_id) VALUES ('together', 2), ('together', 1);
+		`);
+
+		const data = tripData(db);
+
+		expect(data.people.map(({ name, traveller }) => ({ name, traveller }))).toEqual([
+			{ name: 'Bo', traveller: true },
+			{ name: 'Pat', traveller: false }
+		]);
+		expect(Object.fromEntries(data.photos.map(({ id, pictured }) => [id, pictured]))).toEqual({
+			together: [1, 2],
+			empty: []
+		});
+	});
 });

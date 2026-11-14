@@ -121,7 +121,9 @@
 					}
 				});
 
-				await Promise.all(data.people.filter((person) => person.hasFace).map(addFaceMarker));
+				await Promise.all(
+					data.people.filter((person) => person.traveller && person.hasFace).map(addFaceMarker)
+				);
 				if (destroyed) return;
 
 				for (const id of ['selected', 'now']) {

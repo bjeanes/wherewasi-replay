@@ -85,6 +85,13 @@
 		return Math.min(readingLine, scrollTop);
 	}
 
+	// Clicking the current tile again opens it, which also gives keyboard users a
+	// way to open it without leaving the gallery.
+	function select(index: number) {
+		if (index === current) onopen(index);
+		else moment.set(items[index].time, 'gallery');
+	}
+
 	// The scroll position that puts a point on the reading line.
 	function scrollFor(y: number): number {
 		return y < 2 * readingLine ? y / 2 : y - readingLine;
@@ -162,8 +169,7 @@
 									)}"
 									style:background-image={placeholder(item.photo.thumbhash) &&
 										`url(${placeholder(item.photo.thumbhash)})`}
-									onclick={() => moment.set(item.time, 'gallery')}
-									ondblclick={() => onopen(index)}
+									onclick={() => select(index)}
 								>
 									<img
 										src="/media/photos/{item.photo.id}/thumbnail"
@@ -178,8 +184,7 @@
 								<button
 									class="tile note"
 									style:border-color={colourOf(people, item.note.personId)}
-									onclick={() => moment.set(item.time, 'gallery')}
-									ondblclick={() => onopen(index)}
+									onclick={() => select(index)}
 								>
 									{#if people.find((person) => person.id === item.note.personId)?.hasFace}
 										<img class="face" src="/media/people/{item.note.personId}" alt="" />
@@ -187,9 +192,6 @@
 									<span class="body">{item.note.body}</span>
 								</button>
 							{/if}
-							<button class="expand" aria-label="Open larger" onclick={() => onopen(index)}>
-								⤢
-							</button>
 						</div>
 					{/each}
 				</div>
@@ -263,28 +265,6 @@
 	.cell.current .tile {
 		outline: 3px solid #fff;
 		outline-offset: -3px;
-	}
-
-	.expand {
-		position: absolute;
-		top: 4px;
-		right: 4px;
-		width: 28px;
-		height: 28px;
-		padding: 0;
-		border: 0;
-		border-radius: 50%;
-		background: rgb(0 0 0 / 0.55);
-		color: #fff;
-		font-size: 16px;
-		cursor: pointer;
-		opacity: 0;
-		transition: opacity 0.15s;
-	}
-
-	.cell:hover .expand,
-	.expand:focus-visible {
-		opacity: 1;
 	}
 
 	.photo img {

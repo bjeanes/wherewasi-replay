@@ -2,6 +2,7 @@ export interface Person {
 	id: number;
 	name: string;
 	hasFace: boolean;
+	traveller: boolean; // has points or notes of their own, rather than only being pictured
 }
 
 // A precise location at a time, from a track point or a geotagged photo.
@@ -34,6 +35,7 @@ export interface Photo {
 	height: number | null;
 	thumbhash: string | null;
 	place: Place | null;
+	pictured: number[]; // people IDs
 }
 
 export interface TripData {

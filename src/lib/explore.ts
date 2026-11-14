@@ -26,7 +26,9 @@ export function nearestIndex(items: { time: number }[], time: number): number {
 const COLOURS = ['#e4572e', '#17a398', '#7d5ba6', '#f2a541', '#2e86ab', '#76b041'];
 
 export function colourOf(people: Person[], personId: number | null): string {
-	const index = people.findIndex((person) => person.id === personId);
+	const index = people
+		.filter((person) => person.traveller)
+		.findIndex((person) => person.id === personId);
 	return index === -1 ? '#666' : COLOURS[index % COLOURS.length];
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CurrentItem from '#lib/components/CurrentItem.svelte';
 	import Gallery from '#lib/components/Gallery.svelte';
 	import Preview from '#lib/components/Preview.svelte';
 	import Timeline from '#lib/components/Timeline.svelte';
@@ -25,8 +26,13 @@
 </svelte:head>
 
 <div class="explore">
-	<section class="gallery">
-		<Gallery {items} people={data.people} {moment} onopen={show} />
+	<section class="sidebar">
+		<div class="current">
+			<CurrentItem {items} people={data.people} {moment} onopen={show} />
+		</div>
+		<div class="gallery">
+			<Gallery {items} people={data.people} {moment} onopen={show} />
+		</div>
 	</section>
 	<section class="map">
 		<TripMap {data} {moment} />
@@ -57,7 +63,19 @@
 		height: 100dvh;
 	}
 
+	.sidebar {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+
+	.current {
+		flex: 0 0 40%;
+		min-height: 0;
+	}
+
 	.gallery {
+		flex: 1;
 		min-height: 0;
 	}
 

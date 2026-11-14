@@ -76,13 +76,20 @@ export function tripData(db: DatabaseSync): TripData {
 	const people = (
 		db
 			.prepare(
-				`SELECT id, name, immich_person_id IS NOT NULL AS has_face FROM people
-				 WHERE id IN (SELECT person_id FROM track_point_people)
-				    OR id IN (SELECT person_id FROM notes)
+				`SELECT id, name, immich_person_id IS NOT NULL AS has_face,
+				   EXISTS (SELECT 1 FROM track_point_people WHERE person_id = people.id)
+				     OR EXISTS (SELECT 1 FROM notes WHERE person_id = people.id) AS traveller
+				 FROM people
+				 WHERE traveller OR EXISTS (SELECT 1 FROM pictured_people WHERE person_id = people.id)
 				 ORDER BY name`
 			)
-			.all() as { id: number; name: string; has_face: number }[]
-	).map(({ id, name, has_face }) => ({ id, name, hasFace: has_face === 1 }));
+			.all() as { id: number; name: string; has_face: number; traveller: number }[]
+	).map(({ id, name, has_face, traveller }) => ({
+		id,
+		name,
+		hasFace: has_face === 1,
+		traveller: traveller === 1
+	}));
 
 	const notes = (
 		db
@@ -112,6 +119,16 @@ export function tripData(db: DatabaseSync): TripData {
 		place: placed.has(`point:${row.point_id}`) ? placeOf(row) : null
 	}));
 
+	const pictured: Record<string, number[]> = {};
+	for (const { photo_id, person_id } of db
+		.prepare(
+			`SELECT photo_id, person_id FROM pictured_people
+			 JOIN people ON people.id = person_id ORDER BY name`
+		)
+		.all() as { photo_id: string; person_id: number }[]) {
+		(pictured[photo_id] ??= []).push(person_id);
+	}
+
 	const photos = photoRows.map((row): Photo => ({
 		id: row.id,
 		takenAt: row.taken_at,
@@ -119,6 +136,7 @@ export function tripData(db: DatabaseSync): TripData {
 		width: row.width,
 		height: row.height,
 		thumbhash: row.thumbhash,
+		pictured: pictured[row.id] ?? [],
 		place: placed.has(`photo:${row.id}`) ? placeOf({ ...row, accuracy: null }) : null
 	}));
 
