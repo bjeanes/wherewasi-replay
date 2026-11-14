@@ -4,12 +4,6 @@ export interface Person {
 	hasFace: boolean;
 }
 
-export interface Trail {
-	personId: number;
-	// [longitude, latitude, Unix milliseconds]
-	points: [number, number, number][];
-}
-
 // A precise location at a time, from a track point or a geotagged photo.
 export interface Fix {
 	time: number;
@@ -44,7 +38,7 @@ export interface Photo {
 
 export interface TripData {
 	people: Person[];
-	trails: Trail[];
+	fixes: Fix[];
 	notes: Note[];
 	photos: Photo[];
 }

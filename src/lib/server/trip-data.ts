@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Note, Photo, Place, Trail, TripData } from '../trip.ts';
+import type { Fix, Note, Photo, Place, TripData } from '../trip.ts';
+import { withoutSpikes } from '../track.ts';
+import { findStale } from './stale.ts';
 
 // Points this coarse, such as tweets with stale locations, could put things in
 // the wrong country.
@@ -8,24 +10,68 @@ const MAP_ACCURACY_METRES = 10_000;
 export function tripData(db: DatabaseSync): TripData {
 	const points = db
 		.prepare(
-			`SELECT person_id, longitude, latitude, occurred_at FROM track_points
-			 JOIN track_point_people ON track_point_id = track_points.id
-			 WHERE accuracy IS NULL OR accuracy <= ?
-			 ORDER BY person_id, occurred_at`
+			`SELECT track_points.id, occurred_at, longitude, latitude, accuracy, person_id
+			 FROM track_points
+			 LEFT JOIN track_point_people ON track_point_id = track_points.id`
 		)
-		.all(MAP_ACCURACY_METRES) as {
-		person_id: number;
+		.all() as {
+		id: number;
+		occurred_at: number;
 		longitude: number;
 		latitude: number;
-		occurred_at: number;
+		accuracy: number | null;
+		person_id: number | null;
 	}[];
 
-	const trails = new Map<number, Trail>();
-	for (const point of points) {
-		let trail = trails.get(point.person_id);
-		if (!trail) trails.set(point.person_id, (trail = { personId: point.person_id, points: [] }));
-		trail.points.push([point.longitude, point.latitude, point.occurred_at]);
-	}
+	const photoRows = db
+		.prepare(
+			`SELECT id, taken_at, kind, width, height, thumbhash, longitude, latitude
+			 FROM photos ORDER BY taken_at`
+		)
+		.all() as {
+		id: string;
+		taken_at: number;
+		kind: 'image' | 'video';
+		width: number | null;
+		height: number | null;
+		thumbhash: string | null;
+		longitude: number | null;
+		latitude: number | null;
+	}[];
+
+	// Every precise location, whoever it came from, with stale ones and spikes
+	// set aside. Notes and photos at those places aren't placed on the map.
+	const candidates = [
+		...points
+			.filter((point) => point.accuracy === null || point.accuracy <= MAP_ACCURACY_METRES)
+			.map((point) => ({
+				key: `point:${point.id}`,
+				time: point.occurred_at,
+				longitude: point.longitude,
+				latitude: point.latitude,
+				personId: point.person_id
+			})),
+		...photoRows
+			.filter((photo) => photo.longitude !== null && photo.latitude !== null)
+			.map((photo) => ({
+				key: `photo:${photo.id}`,
+				time: photo.taken_at,
+				longitude: photo.longitude!,
+				latitude: photo.latitude!,
+				personId: null
+			}))
+	].sort((a, b) => a.time - b.time);
+	const stale = findStale(
+		candidates.map((candidate, index) => ({ ...candidate, id: index, occurredAt: candidate.time }))
+	);
+	const kept = withoutSpikes(candidates.filter((_, index) => !stale.has(index)));
+	const placed = new Set(kept.map(({ key }) => key));
+	const fixes: Fix[] = kept.map(({ time, longitude, latitude, personId }) => ({
+		time,
+		longitude,
+		latitude,
+		personId
+	}));
 
 	const people = (
 		db
@@ -41,7 +87,8 @@ export function tripData(db: DatabaseSync): TripData {
 	const notes = (
 		db
 			.prepare(
-				`SELECT notes.id, notes.person_id, notes.occurred_at, body, longitude, latitude, accuracy
+				`SELECT notes.id, notes.person_id, notes.occurred_at, body,
+				   track_points.id AS point_id, longitude, latitude, accuracy
 				 FROM notes
 				 LEFT JOIN note_locations ON note_id = notes.id
 				 LEFT JOIN track_points ON track_points.id = note_locations.track_point_id
@@ -52,6 +99,7 @@ export function tripData(db: DatabaseSync): TripData {
 			person_id: number | null;
 			occurred_at: number;
 			body: string;
+			point_id: number | null;
 			longitude: number | null;
 			latitude: number | null;
 			accuracy: number | null;
@@ -61,36 +109,20 @@ export function tripData(db: DatabaseSync): TripData {
 		personId: row.person_id,
 		occurredAt: row.occurred_at,
 		body: row.body,
-		place: placeOf(row)
+		place: placed.has(`point:${row.point_id}`) ? placeOf(row) : null
 	}));
 
-	const photos = (
-		db
-			.prepare(
-				`SELECT id, taken_at, kind, width, height, thumbhash, longitude, latitude
-				 FROM photos ORDER BY taken_at`
-			)
-			.all() as {
-			id: string;
-			taken_at: number;
-			kind: 'image' | 'video';
-			width: number | null;
-			height: number | null;
-			thumbhash: string | null;
-			longitude: number | null;
-			latitude: number | null;
-		}[]
-	).map((row): Photo => ({
+	const photos = photoRows.map((row): Photo => ({
 		id: row.id,
 		takenAt: row.taken_at,
 		kind: row.kind,
 		width: row.width,
 		height: row.height,
 		thumbhash: row.thumbhash,
-		place: placeOf({ ...row, accuracy: null })
+		place: placed.has(`photo:${row.id}`) ? placeOf({ ...row, accuracy: null }) : null
 	}));
 
-	return { people, trails: [...trails.values()], notes, photos };
+	return { people, fixes, notes, photos };
 }
 
 function placeOf(row: {

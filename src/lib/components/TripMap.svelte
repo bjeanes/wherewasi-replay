@@ -1,25 +1,42 @@
 <script lang="ts">
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { onMount } from 'svelte';
-	import type { FeatureCollection } from 'geojson';
-	import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
+	import type { Feature, FeatureCollection, Point } from 'geojson';
+	import type { GeoJSONSource, LngLatLike, Map as MapLibreMap } from 'maplibre-gl';
 	// MapLibre finds its worker relative to its own module, which Vite moves.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-	import { colourOf } from '#lib/explore.ts';
+	import { colourOf, itemsOf, nearestIndex } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
-	import type { Trail, TripData } from '#lib/trip.ts';
+	import { distanceKm } from '#lib/geo.ts';
+	import { framingBox, groupPositionAt, personPositionAt, segments } from '#lib/track.ts';
+	import type { TripData } from '#lib/trip.ts';
 
 	let { data, moment }: { data: TripData; moment: Moment } = $props();
 
 	const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
-	const PICK_RADIUS_PX = 24;
+	const TRACK_COLOUR = '#3b6ea5';
+	const PICK_RADIUS_PX = 12;
+	const FACE_SPACING_PX = 26;
+	const SELECTED_WITHIN_MS = 2 * 60 * 60 * 1000;
+	const GLIDE_MS = 500;
+	const FLY_BEYOND_KM = 500; // shorter moves ease, panning and zooming together
+	const MIN_FRAME_DEGREES = 0.04; // about 4 km
+	const LOOSEN = 0.25; // of the box's size, added on each side
+	const MAX_ZOOM = 15;
 
 	let container: HTMLDivElement;
 	let map = $state<MapLibreMap>();
 	let ready = $state(false);
 
-	const notes = $derived(data.notes.filter((note) => note.place));
-	const photos = $derived(data.photos.filter((photo) => photo.place));
+	const travellers = $derived(
+		data.people.filter((person) => data.fixes.some((fix) => fix.personId === person.id))
+	);
+	const located = $derived(
+		itemsOf(
+			data.photos.filter((photo) => photo.place),
+			data.notes.filter((note) => note.place)
+		)
+	);
 
 	onMount(() => {
 		let destroyed = false;
@@ -29,12 +46,7 @@
 			maplibregl.setWorkerUrl(workerUrl);
 
 			const bounds = new maplibregl.LngLatBounds();
-			for (const trail of data.trails) {
-				for (const [lng, lat] of trail.points) bounds.extend([lng, lat]);
-			}
-			for (const { place } of [...notes, ...photos]) {
-				if (place) bounds.extend([place.longitude, place.latitude]);
-			}
+			for (const fix of data.fixes) bounds.extend([fix.longitude, fix.latitude]);
 
 			const created = new maplibregl.Map({
 				container,
@@ -46,80 +58,61 @@
 			created.addControl(new maplibregl.NavigationControl(), 'top-right');
 
 			created.on('load', async () => {
-				created.addSource('trails', {
+				created.addSource('track', {
 					type: 'geojson',
 					data: {
-						type: 'FeatureCollection',
-						features: data.trails.map((trail) => ({
-							type: 'Feature',
-							properties: { colour: colourOf(data.people, trail.personId) },
-							geometry: {
-								type: 'LineString',
-								coordinates: trail.points.map(([lng, lat]) => [lng, lat])
-							}
-						}))
+						type: 'Feature',
+						properties: {},
+						geometry: { type: 'MultiLineString', coordinates: segments(data.fixes) }
 					}
 				});
 				created.addLayer({
-					id: 'trails',
+					id: 'track',
 					type: 'line',
-					source: 'trails',
+					source: 'track',
 					layout: { 'line-join': 'round', 'line-cap': 'round' },
-					paint: { 'line-color': ['get', 'colour'], 'line-width': 3, 'line-opacity': 0.7 }
+					paint: { 'line-color': TRACK_COLOUR, 'line-width': 2.5, 'line-opacity': 0.6 }
 				});
 
-				created.addSource('photos', {
+				created.addSource('fixes', {
 					type: 'geojson',
-					data: {
-						type: 'FeatureCollection',
-						features: photos.map((photo) => ({
-							type: 'Feature',
-							properties: { time: photo.takenAt },
-							geometry: {
-								type: 'Point',
-								coordinates: [photo.place!.longitude, photo.place!.latitude]
+					data: points(
+						data.fixes.map((fix) => ({
+							position: [fix.longitude, fix.latitude],
+							properties: {
+								time: fix.time,
+								colour: fix.personId === null ? '#888' : colourOf(data.people, fix.personId)
 							}
 						}))
-					}
+					)
 				});
 				created.addLayer({
-					id: 'photos',
+					id: 'fixes',
 					type: 'circle',
-					source: 'photos',
+					source: 'fixes',
 					paint: {
-						'circle-radius': 4,
-						'circle-color': '#fff',
-						'circle-stroke-color': '#333',
-						'circle-stroke-width': 1.5
+						'circle-radius': 3,
+						'circle-color': ['get', 'colour'],
+						'circle-stroke-color': '#fff',
+						'circle-stroke-width': 1
 					}
 				});
-
-				await Promise.all(data.people.filter((person) => person.hasFace).map(addFaceMarker));
-				if (destroyed) return;
 
 				created.addSource('notes', {
 					type: 'geojson',
-					data: {
-						type: 'FeatureCollection',
-						features: notes.map((note) => ({
-							type: 'Feature',
-							properties: {
-								time: note.occurredAt,
-								face: faceOf(note.personId),
-								colour: colourOf(data.people, note.personId)
-							},
-							geometry: {
-								type: 'Point',
-								coordinates: [note.place!.longitude, note.place!.latitude]
-							}
-						}))
-					}
+					data: points(
+						data.notes
+							.filter((note) => note.place)
+							.map((note) => ({
+								position: [note.place!.longitude, note.place!.latitude],
+								properties: { time: note.occurredAt, colour: colourOf(data.people, note.personId) }
+							}))
+					)
 				});
 				created.addLayer({
-					id: 'notes-without-faces',
+					id: 'notes',
 					type: 'circle',
 					source: 'notes',
-					filter: ['==', ['get', 'face'], ''],
 					paint: {
 						'circle-radius': 5,
 						'circle-color': ['get', 'colour'],
@@ -127,51 +120,72 @@
 						'circle-stroke-width': 2
 					}
 				});
-				created.addLayer({
-					id: 'notes',
-					type: 'symbol',
-					source: 'notes',
-					filter: ['!=', ['get', 'face'], ''],
-					layout: { 'icon-image': ['get', 'face'], 'icon-allow-overlap': true, 'icon-size': 0.7 }
-				});
 
-				created.addSource('now', { type: 'geojson', data: nowFeatures() });
-				created.addLayer({
-					id: 'now-without-faces',
-					type: 'circle',
-					source: 'now',
-					filter: ['==', ['get', 'face'], ''],
-					paint: {
-						'circle-radius': 9,
-						'circle-color': ['get', 'colour'],
-						'circle-stroke-color': '#fff',
-						'circle-stroke-width': 3
-					}
-				});
-				created.addLayer({
-					id: 'now',
-					type: 'symbol',
-					source: 'now',
-					filter: ['!=', ['get', 'face'], ''],
-					layout: { 'icon-image': ['get', 'face'], 'icon-allow-overlap': true, 'icon-size': 1.3 }
-				});
+				await Promise.all(data.people.filter((person) => person.hasFace).map(addFaceMarker));
+				if (destroyed) return;
 
-				for (const layer of ['notes', 'notes-without-faces', 'photos']) {
+				for (const id of ['selected', 'now']) {
+					created.addSource(id, { type: 'geojson', data: points([]) });
+					created.addLayer({
+						id: `${id}-dots`,
+						type: 'circle',
+						source: id,
+						filter: ['==', ['get', 'face'], ''],
+						paint: {
+							'circle-radius': ['get', 'radius'],
+							'circle-color': ['get', 'colour'],
+							'circle-stroke-color': '#fff',
+							'circle-stroke-width': 3
+						}
+					});
+					created.addLayer({
+						id: `${id}-faces`,
+						type: 'symbol',
+						source: id,
+						filter: ['!=', ['get', 'face'], ''],
+						layout: {
+							'icon-image': ['get', 'face'],
+							'icon-offset': ['get', 'offset'],
+							'icon-allow-overlap': true
+						}
+					});
+				}
+
+				for (const layer of ['notes', 'fixes']) {
 					created.on('mouseenter', layer, () => (created.getCanvas().style.cursor = 'pointer'));
 					created.on('mouseleave', layer, () => (created.getCanvas().style.cursor = ''));
 				}
 
 				created.on('click', (event) => {
-					const [feature] = created.queryRenderedFeatures(event.point, {
-						layers: ['now', 'now-without-faces', 'notes', 'notes-without-faces', 'photos']
-					});
-					if (feature?.layer.id.startsWith('now')) return;
-					if (feature) {
-						moment.set(feature.properties.time, 'map');
+					const { x, y } = event.point;
+					const box: [[number, number], [number, number]] = [
+						[x - PICK_RADIUS_PX, y - PICK_RADIUS_PX],
+						[x + PICK_RADIUS_PX, y + PICK_RADIUS_PX]
+					];
+					const nearby = created.queryRenderedFeatures(box, { layers: ['notes', 'fixes'] });
+					if (nearby.length === 0) return;
+					// A place can be passed weeks apart, so take the visit nearest the moment.
+					const times = nearby.map((feature) => feature.properties.time as number);
+					const time = times.reduce((best, time) =>
+						Math.abs(time - moment.time) < Math.abs(best - moment.time) ? time : best
+					);
+					moment.set(time, 'map');
+				});
+
+				// Catches up with a moment that changed while the map was moving. Moves
+				// the reader makes have an `originalEvent`. Those are left alone.
+				created.on('movestart', (event) => {
+					if (event.originalEvent) readerMoving = true;
+				});
+				created.on('moveend', (event) => {
+					if (event.originalEvent) {
+						readerMoving = false;
 						return;
 					}
-					const time = nearestTrailTime(event.point.x, event.point.y);
-					if (time !== undefined) moment.set(time, 'map');
+					heading = undefined;
+					if (!readerMoving && followTime !== undefined && followTime !== headingFor) {
+						showMoment(followTime, true);
+					}
 				});
 
 				ready = true;
@@ -215,78 +229,83 @@
 					console.warn(`Couldn't load the face for person ${person.id}`, error);
 				}
 			}
-
-			// Of the trail points near the click, the one closest in time to the moment,
-			// since a trail can pass the same place weeks apart.
-			function nearestTrailTime(x: number, y: number): number | undefined {
-				let best: number | undefined;
-				for (const trail of data.trails) {
-					for (const [lng, lat, time] of trail.points) {
-						const point = created.project([lng, lat]);
-						if (Math.hypot(point.x - x, point.y - y) > PICK_RADIUS_PX) continue;
-						if (best === undefined || Math.abs(time - moment.time) < Math.abs(best - moment.time)) {
-							best = time;
-						}
-					}
-				}
-				return best;
-			}
 		});
 
 		return () => {
 			destroyed = true;
+			cancelAnimationFrame(glideFrame);
 			map?.remove();
+			map = undefined;
 		};
 	});
+
+	function points(
+		entries: { position: [number, number]; properties: Record<string, unknown> }[]
+	): FeatureCollection<Point> {
+		return {
+			type: 'FeatureCollection',
+			features: entries.map(({ position, properties }): Feature<Point> => ({
+				type: 'Feature',
+				properties,
+				geometry: { type: 'Point', coordinates: position }
+			}))
+		};
+	}
 
 	function faceOf(personId: number | null): string {
 		return map?.hasImage(`face-${personId}`) ? `face-${personId}` : '';
 	}
 
-	// Where someone was at a time, interpolated between the points either side.
-	function positionAt(trail: Trail, time: number): [number, number] | undefined {
-		const points = trail.points;
-		if (points.length === 0) return undefined;
-		if (time <= points[0][2]) return [points[0][0], points[0][1]];
-		const last = points[points.length - 1];
-		if (time >= last[2]) return [last[0], last[1]];
-
-		let low = 0;
-		let high = points.length - 1;
-		while (high - low > 1) {
-			const middle = (low + high) >> 1;
-			if (points[middle][2] <= time) low = middle;
-			else high = middle;
-		}
-		const [lng1, lat1, t1] = points[low];
-		const [lng2, lat2, t2] = points[high];
-		const share = t2 === t1 ? 0 : (time - t1) / (t2 - t1);
-		return [lng1 + (lng2 - lng1) * share, lat1 + (lat2 - lat1) * share];
+	// The group as one pin of side-by-side faces, with anyone whose own fix puts
+	// them elsewhere shown apart.
+	function nowPins(time: number) {
+		const group = groupPositionAt(data.fixes, time);
+		if (!group) return { pins: [], group };
+		const placed = travellers.map((person) => ({
+			person,
+			...personPositionAt(data.fixes, person.id, time, group)
+		}));
+		const together = placed.filter((entry) => !entry.apart);
+		const pins = placed.map((entry) => {
+			const index = together.indexOf(entry);
+			const offset = index === -1 ? 0 : (index - (together.length - 1) / 2) * FACE_SPACING_PX;
+			return {
+				key: entry.person.id,
+				position: entry.position,
+				properties: {
+					face: faceOf(entry.person.id),
+					offset: [offset, 0],
+					colour: colourOf(data.people, entry.person.id),
+					radius: 8
+				}
+			};
+		});
+		return { pins, group };
 	}
 
-	function nowFeatures(): FeatureCollection {
-		return {
-			type: 'FeatureCollection',
-			features: data.trails.flatMap((trail) => {
-				const position = positionAt(trail, moment.time);
-				if (!position) return [];
-				return [
-					{
-						type: 'Feature' as const,
-						properties: {
-							face: faceOf(trail.personId),
-							colour: colourOf(data.people, trail.personId)
-						},
-						geometry: { type: 'Point' as const, coordinates: position }
-					}
-				];
-			})
-		};
+	function selectedPin(time: number) {
+		if (located.length === 0) return [];
+		const item = located[nearestIndex(located, time)];
+		if (Math.abs(item.time - time) > SELECTED_WITHIN_MS) return [];
+		const place = item.kind === 'photo' ? item.photo.place! : item.note.place!;
+		const personId = item.kind === 'note' ? item.note.personId : null;
+		return [
+			{
+				position: [place.longitude, place.latitude] as [number, number],
+				properties: {
+					face: item.kind === 'note' ? faceOf(personId) : '',
+					offset: [0, 0],
+					colour: item.kind === 'note' ? colourOf(data.people, personId) : '#fff',
+					radius: item.kind === 'note' ? 9 : 7
+				}
+			}
+		];
 	}
 
 	// Since the moment can change on every scroll event, the map catches up once
 	// per frame.
 	let frame = 0;
+	let framedTime: number | undefined;
 	$effect(() => {
 		if (!ready || !map) return;
 		const time = moment.time;
@@ -296,48 +315,129 @@
 		return () => cancelAnimationFrame(frame);
 	});
 
+	let followTime: number | undefined;
+	let readerMoving = false;
+	let heading: { center: LngLatLike; zoom: number } | undefined;
+	let headingFor: number | undefined;
+
 	function showMoment(time: number, follow: boolean) {
 		if (!map) return;
-		const features = nowFeatures();
-		(map.getSource('now') as GeoJSONSource).setData(features);
-		if (!follow || map.isMoving()) return;
+		const { pins, group } = nowPins(time);
+		glide(pins);
+		(map.getSource('selected') as GeoJSONSource).setData(points(selectedPin(time)));
+		if (!follow || !group || readerMoving) return;
+		followTime = time;
 
-		// Only people whose trail spans the moment, rather than those waiting at
-		// their first point or resting at their last.
-		const travelling = data.trails.filter(
-			(trail) =>
-				trail.points.length && trail.points[0][2] <= time && time <= trail.points.at(-1)![2]
+		const box = framingBox(data.fixes, time) ?? [group, group];
+		for (const pin of pins) {
+			box[0] = [Math.min(box[0][0], pin.position[0]), Math.min(box[0][1], pin.position[1])];
+			box[1] = [Math.max(box[1][0], pin.position[0]), Math.max(box[1][1], pin.position[1])];
+		}
+		const camera = map.cameraForBounds(loosen(box), { padding: 60, maxZoom: MAX_ZOOM });
+		if (!camera?.center || camera.zoom === undefined) return;
+		const target = { center: camera.center, zoom: camera.zoom };
+		// Mid-move, only change course for somewhere clearly different.
+		if (heading ? !differs(target, heading) : !differs(target, currentCamera())) return;
+
+		const from = map.getCenter();
+		const to = map.unproject(map.project(target.center));
+		const kmMoved = distanceKm(
+			{ longitude: from.lng, latitude: from.lat },
+			{ longitude: to.lng, latitude: to.lat }
 		);
-		const positions = (travelling.length ? travelling : data.trails)
-			.map((trail) => positionAt(trail, time))
-			.filter((position) => position !== undefined);
-		if (positions.length === 0) return;
-		const centre: [number, number] = [
-			positions.reduce((sum, [lng]) => sum + lng, 0) / positions.length,
-			positions.reduce((sum, [, lat]) => sum + lat, 0) / positions.length
-		];
+		const hoursMoved = framedTime === undefined ? 0 : Math.abs(time - framedTime) / 3_600_000;
+		framedTime = time;
+		const duration = flightDuration(hoursMoved, kmMoved);
+		// `essential` keeps the animation even when the system asks for reduced
+		// motion. Flying zooms out and back in, which only suits long distances.
+		if (kmMoved > FLY_BEYOND_KM) map.flyTo({ ...target, duration, essential: true });
+		else map.easeTo({ ...target, duration: Math.min(duration, 2500), essential: true });
+		// Only once the move has started, since starting it ends any move under way,
+		// and that move's end clears the heading.
+		heading = target;
+		headingFor = time;
+	}
 
-		const point = map.project(centre);
+	function currentCamera() {
+		return { center: map!.getCenter(), zoom: map!.getZoom() };
+	}
+
+	// Small drifts while scrolling aren't worth moving the map for.
+	function differs(
+		a: { center: LngLatLike; zoom: number },
+		b: { center: LngLatLike; zoom: number }
+	): boolean {
+		if (!map) return false;
+		if (Math.abs(a.zoom - b.zoom) > 0.6) return true;
+		const [pa, pb] = [map.project(a.center), map.project(b.center)];
 		const canvas = map.getCanvas();
-		const margin = Math.min(canvas.clientWidth, canvas.clientHeight) * 0.15;
-		const inView =
-			point.x > margin &&
-			point.y > margin &&
-			point.x < canvas.clientWidth - margin &&
-			point.y < canvas.clientHeight - margin;
-		if (!inView) map.easeTo({ center: centre, duration: 500 });
+		return (
+			Math.hypot(pa.x - pb.x, pa.y - pb.y) > Math.min(canvas.clientWidth, canvas.clientHeight) / 4
+		);
+	}
+
+	// The longer of what the distance flown and the time moved call for, so a
+	// nudge stays quick and a jump between countries is slow enough to follow.
+	function flightDuration(hoursMoved: number, kmMoved: number): number {
+		const forTime = 500 + 700 * Math.log2(1 + hoursMoved / 3);
+		const forDistance = 600 + 900 * Math.log2(1 + kmMoved / 200);
+		return Math.min(8000, Math.max(forTime, forDistance));
+	}
+
+	// Widens the box on each side, and to at least a few kilometres across, so
+	// that the framing has room around the points.
+	function loosen([[west, south], [east, north]]: [number, number][]): [
+		[number, number],
+		[number, number]
+	] {
+		const width = Math.max(east - west, MIN_FRAME_DEGREES) * (0.5 + LOOSEN);
+		const height = Math.max(north - south, MIN_FRAME_DEGREES) * (0.5 + LOOSEN);
+		const [lng, lat] = [(west + east) / 2, (south + north) / 2];
+		return [
+			[lng - width, lat - height],
+			[lng + width, lat + height]
+		];
+	}
+
+	// Pins glide to where they're going. A new target picks up from wherever
+	// the last glide had got to.
+	const shown: Record<number, [number, number]> = {};
+	let glideFrame = 0;
+	function glide(pins: ReturnType<typeof nowPins>['pins']) {
+		cancelAnimationFrame(glideFrame);
+		const from = Object.fromEntries(pins.map((pin) => [pin.key, shown[pin.key] ?? pin.position]));
+		const start = performance.now();
+
+		const step = (now: number) => {
+			if (!map) return;
+			const progress = Math.min(1, (now - start) / GLIDE_MS);
+			const eased = 1 - (1 - progress) ** 3;
+			const moved = pins.map((pin) => {
+				const [lng, lat] = from[pin.key];
+				const position: [number, number] = [
+					lng + (pin.position[0] - lng) * eased,
+					lat + (pin.position[1] - lat) * eased
+				];
+				shown[pin.key] = position;
+				return { ...pin, position };
+			});
+			(map.getSource('now') as GeoJSONSource).setData(points(moved));
+			if (progress < 1) glideFrame = requestAnimationFrame(step);
+		};
+		glideFrame = requestAnimationFrame(step);
 	}
 </script>
 
 <div class="map" bind:this={container}></div>
 
 <ul class="legend">
-	{#each data.people.filter( (person) => data.trails.some((trail) => trail.personId === person.id) ) as person (person.id)}
+	{#each travellers as person (person.id)}
 		<li>
 			<span class="swatch" style:background={colourOf(data.people, person.id)}></span>
 			{person.name}
 		</li>
 	{/each}
+	<li><span class="swatch" style:background="#888"></span> Photos</li>
 </ul>
 
 <style>
