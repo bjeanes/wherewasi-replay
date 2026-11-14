@@ -12,13 +12,16 @@
 	}: { items: Item[]; people: Person[]; moment: Moment; onopen: (index: number) => void } =
 		$props();
 
-	const TILE = 150;
+	const TARGET_TILE = 150;
 	const GAP = 4;
 	const HEADER = 44;
+	const GAP_ROW = 30;
+	const GAP_MS = 60 * 60 * 1000; // a pause this long within a day gets its own row
 	const OVERSCAN = 600;
 
 	type Row =
 		| { kind: 'header'; top: number; height: number; first: number }
+		| { kind: 'gap'; top: number; height: number; first: number; hours: number }
 		| { kind: 'items'; top: number; height: number; first: number; indices: number[] };
 
 	let scroller: HTMLDivElement;
@@ -29,7 +32,11 @@
 	// as the reader moving it.
 	let following = false;
 
-	const columns = $derived(Math.max(1, Math.floor((width - GAP) / (TILE + GAP))));
+	const columns = $derived(Math.max(1, Math.round((width - GAP) / (TARGET_TILE + GAP))));
+	const tile = $derived(Math.max(1, (width - GAP * (columns + 1)) / columns));
+	// The moment is whatever the reader is looking at here, a third of the way
+	// down, rather than at the very top where it may be half scrolled away.
+	const readingLine = $derived(height / 3);
 
 	const layout = $derived.by(() => {
 		const rows: Row[] = [];
@@ -44,11 +51,16 @@
 				rows.push({ kind: 'header', top, height: HEADER, first: index });
 				top += HEADER;
 				current = undefined;
+			} else if (item.time - items[index - 1].time >= GAP_MS) {
+				const hours = Math.round((item.time - items[index - 1].time) / GAP_MS);
+				rows.push({ kind: 'gap', top, height: GAP_ROW, first: index, hours });
+				top += GAP_ROW;
+				current = undefined;
 			}
 			if (!current || current.indices.length === columns) {
-				current = { kind: 'items', top, height: TILE + GAP, first: index, indices: [] };
+				current = { kind: 'items', top, height: tile + GAP, first: index, indices: [] };
 				rows.push(current);
-				top += TILE + GAP;
+				top += tile + GAP;
 			}
 			current.indices.push(index);
 			rowOfItem[index] = rows.length - 1;
@@ -67,15 +79,30 @@
 	const current = $derived(items.length ? nearestIndex(items, moment.time) : -1);
 	let followedLayout: typeof layout | undefined;
 
+	// The line starts at the very top when scrolled to the top, so that the first
+	// items can be the moment too. The canvas is padded below for the last ones.
+	function lineOffset(scrollTop: number): number {
+		return Math.min(readingLine, scrollTop);
+	}
+
+	// The scroll position that puts a point on the reading line.
+	function scrollFor(y: number): number {
+		return y < 2 * readingLine ? y / 2 : y - readingLine;
+	}
+
 	function onscroll() {
 		scrollTop = scroller.scrollTop;
 		if (following) {
 			following = false;
 			return;
 		}
-		// The row under the day header, which is where following puts the moment.
-		const row = layout.rows.find((row) => row.top + row.height > scrollTop + HEADER);
-		if (row) moment.set(items[row.first].time, 'gallery');
+		const line = scrollTop + lineOffset(scrollTop);
+		const at = layout.rows.findIndex((row) => row.top + row.height > line);
+		const row = layout.rows[at]?.kind === 'items' ? layout.rows[at] : layout.rows[at + 1];
+		if (row?.kind !== 'items') return;
+		// Moves through the row's tiles as the row passes the line.
+		const share = Math.min(0.999, Math.max(0, (line - row.top) / row.height));
+		moment.set(items[row.indices[Math.floor(share * row.indices.length)]].time, 'gallery');
 	}
 
 	// Follows the moment when another view moves it, and keeps it in view when a
@@ -88,12 +115,12 @@
 
 		const row = layout.rows[layout.rowOfItem[current]];
 		const target = Math.min(
-			Math.max(0, row.top - HEADER),
+			scrollFor(row.top + row.height / 2),
 			scroller.scrollHeight - scroller.clientHeight
 		);
 		const before = scroller.scrollTop;
 		scroller.scrollTop = target;
-		following = scroller.scrollTop !== before;
+		following ||= scroller.scrollTop !== before;
 	});
 
 	const placeholders: Record<string, string> = {};
@@ -113,47 +140,57 @@
 	bind:clientHeight={height}
 	{onscroll}
 >
-	<div class="canvas" style:height="{layout.total}px">
+	<div class="canvas" style:height="{layout.total + height - readingLine}px">
 		{#each visible as row (`${row.kind}-${row.first}`)}
 			{#if row.kind === 'header'}
 				<h2 class="day" style:top="{row.top}px">{formatTime(items[row.first].time, 'day')}</h2>
+			{:else if row.kind === 'gap'}
+				<p class="gap" style:top="{row.top}px">
+					{row.hours}
+					{row.hours === 1 ? 'hour' : 'hours'} later
+				</p>
 			{:else}
-				<div class="row" style:top="{row.top}px">
+				<div class="row" style:top="{row.top}px" style:--tile="{tile}px">
 					{#each row.indices as index (index)}
 						{@const item = items[index]}
-						{#if item.kind === 'photo'}
-							<button
-								class="tile photo"
-								aria-label="{item.photo.kind === 'video' ? 'Video' : 'Photo'}, {formatTime(
-									item.time
-								)}"
-								class:current={index === current}
-								style:background-image={placeholder(item.photo.thumbhash) &&
-									`url(${placeholder(item.photo.thumbhash)})`}
-								onclick={() => onopen(index)}
-							>
-								<img
-									src="/media/photos/{item.photo.id}/thumbnail"
-									alt=""
-									loading="lazy"
-									onerror={(event) =>
-										((event.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
-								/>
-								{#if item.photo.kind === 'video'}<span class="badge">▶</span>{/if}
+						<div class="cell" class:current={index === current}>
+							{#if item.kind === 'photo'}
+								<button
+									class="tile photo"
+									aria-label="{item.photo.kind === 'video' ? 'Video' : 'Photo'}, {formatTime(
+										item.time
+									)}"
+									style:background-image={placeholder(item.photo.thumbhash) &&
+										`url(${placeholder(item.photo.thumbhash)})`}
+									onclick={() => moment.set(item.time, 'gallery')}
+									ondblclick={() => onopen(index)}
+								>
+									<img
+										src="/media/photos/{item.photo.id}/thumbnail"
+										alt=""
+										loading="lazy"
+										onerror={(event) =>
+											((event.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+									/>
+									{#if item.photo.kind === 'video'}<span class="badge">▶</span>{/if}
+								</button>
+							{:else}
+								<button
+									class="tile note"
+									style:border-color={colourOf(people, item.note.personId)}
+									onclick={() => moment.set(item.time, 'gallery')}
+									ondblclick={() => onopen(index)}
+								>
+									{#if people.find((person) => person.id === item.note.personId)?.hasFace}
+										<img class="face" src="/media/people/{item.note.personId}" alt="" />
+									{/if}
+									<span class="body">{item.note.body}</span>
+								</button>
+							{/if}
+							<button class="expand" aria-label="Open larger" onclick={() => onopen(index)}>
+								⤢
 							</button>
-						{:else}
-							<button
-								class="tile note"
-								class:current={index === current}
-								style:border-color={colourOf(people, item.note.personId)}
-								onclick={() => onopen(index)}
-							>
-								{#if people.find((person) => person.id === item.note.personId)?.hasFace}
-									<img class="face" src="/media/people/{item.note.personId}" alt="" />
-								{/if}
-								<span class="body">{item.note.body}</span>
-							</button>
-						{/if}
+						</div>
 					{/each}
 				</div>
 			{/if}
@@ -184,17 +221,37 @@
 			sans-serif;
 	}
 
+	.gap {
+		position: absolute;
+		left: 0;
+		right: 0;
+		margin: 0;
+		padding: 8px;
+		color: #888;
+		font:
+			italic 12px/1 system-ui,
+			sans-serif;
+		text-align: center;
+	}
+
 	.row {
 		position: absolute;
 		left: 4px;
+		height: var(--tile);
 		display: flex;
 		gap: 4px;
 	}
 
+	.cell {
+		position: relative;
+		width: var(--tile);
+		height: var(--tile);
+	}
+
 	.tile {
 		position: relative;
-		width: 150px;
-		height: 150px;
+		width: 100%;
+		height: 100%;
 		padding: 0;
 		overflow: hidden;
 		border: 0;
@@ -203,9 +260,31 @@
 		cursor: pointer;
 	}
 
-	.tile.current {
+	.cell.current .tile {
 		outline: 3px solid #fff;
 		outline-offset: -3px;
+	}
+
+	.expand {
+		position: absolute;
+		top: 4px;
+		right: 4px;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: rgb(0 0 0 / 0.55);
+		color: #fff;
+		font-size: 16px;
+		cursor: pointer;
+		opacity: 0;
+		transition: opacity 0.15s;
+	}
+
+	.cell:hover .expand,
+	.expand:focus-visible {
+		opacity: 1;
 	}
 
 	.photo img {
