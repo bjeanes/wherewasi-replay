@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import {
+	boundsAround,
+	framingBox,
+	groupPositionAt,
+	personPositionAt,
+	segments,
+	withoutSpikes
+} from './track.ts';
+import type { Fix } from './trip.ts';
+
+const hour = 60 * 60 * 1000;
+const fix = (
+	hours: number,
+	longitude: number,
+	latitude: number,
+	personId: number | null = 1
+): Fix => ({
+	time: hours * hour,
+	longitude,
+	latitude,
+	personId
+});
+
+describe('groupPositionAt', () => {
+	it('interpolates between fixes close in time', () => {
+		expect(groupPositionAt([fix(0, 0, 50), fix(2, 2, 52)], 1 * hour)).toEqual([1, 51]);
+	});
+
+	it('snaps to the nearer fix across a long gap', () => {
+		const fixes = [fix(0, 153, -27), fix(12, 126, 37)];
+		expect(groupPositionAt(fixes, 2 * hour)).toEqual([153, -27]);
+		expect(groupPositionAt(fixes, 10 * hour)).toEqual([126, 37]);
+	});
+
+	it('holds at the ends', () => {
+		expect(groupPositionAt([fix(1, 0, 50), fix(2, 1, 51)], 0)).toEqual([0, 50]);
+	});
+});
+
+describe('personPositionAt', () => {
+	const group: [number, number] = [-0.12, 51.5];
+
+	it('shows someone apart only when their own recent fix is far from the group', () => {
+		const fixes = [fix(0, -1.55, 53.8, 2), fix(0, -0.12, 51.5, 1)];
+		expect(personPositionAt(fixes, 2, 1 * hour, group)).toEqual({
+			position: [-1.55, 53.8],
+			apart: true
+		});
+		expect(personPositionAt(fixes, 1, 1 * hour, group).apart).toBe(false);
+	});
+
+	it('keeps someone with the group when their own fix is old', () => {
+		expect(personPositionAt([fix(0, -1.55, 53.8, 2)], 2, 5 * hour, group).apart).toBe(false);
+	});
+});
+
+describe('segments', () => {
+	it('only joins fixes close in time', () => {
+		const runs = segments([
+			fix(0, 0, 0),
+			fix(1, 0.1, 0.1),
+			fix(10, 0.5, 0.5),
+			fix(20, 0.9, 0.9),
+			fix(21, 1, 1)
+		]);
+		expect(runs).toEqual([
+			[
+				[0, 0],
+				[0.1, 0.1]
+			],
+			[
+				[0.9, 0.9],
+				[1, 1]
+			]
+		]);
+	});
+});
+
+describe('boundsAround', () => {
+	it('boxes the fixes within a window of the moment', () => {
+		const fixes = [fix(0, 0, 50), fix(3, 2, 52), fix(20, 30, 10)];
+		expect(boundsAround(fixes, 1 * hour, 6 * hour)).toEqual([
+			[0, 50],
+			[2, 52]
+		]);
+	});
+});
+
+describe('framingBox', () => {
+	it('pulls the frame part of the way out towards the rest of the day', () => {
+		const fixes = [fix(0, 0, 0), fix(1, 0.2, 0.2), fix(5, 1, 1)];
+		const [min, max] = framingBox(fixes, 1 * hour)!;
+		expect(min).toEqual([0, 0]);
+		expect(max[0]).toBeCloseTo(0.1 + 0.9 / 3);
+		expect(max[1]).toBeCloseTo(0.1 + 0.9 / 3);
+	});
+
+	it('stays put on a day spent in one place', () => {
+		const fixes = [fix(0, 0, 0), fix(1, 0.1, 0.1), fix(10, 0.05, 0.05)];
+		expect(framingBox(fixes, 1 * hour)).toEqual([
+			[0, 0],
+			[0.1, 0.1]
+		]);
+	});
+});
+
+describe('withoutSpikes', () => {
+	it('drops a fix that jumps away and back, but keeps a real move', () => {
+		const london = fix(0, -0.12, 51.5);
+		const jitter = fix(0.1, -1.6, 53.8);
+		const stillLondon = fix(0.2, -0.13, 51.5);
+		const leeds = fix(3, -1.55, 53.8);
+		expect(withoutSpikes([london, jitter, stillLondon, leeds])).toEqual([
+			london,
+			stillLondon,
+			leeds
+		]);
+	});
+});
+
+describe('implausible joins', () => {
+	it('are not drawn as lines', () => {
+		expect(segments([fix(0, -0.12, 51.5), fix(0.1, -1.6, 53.8)])).toEqual([]);
+	});
+
+	it('are snapped across rather than interpolated', () => {
+		const fixes = [fix(0, -0.12, 51.5), fix(1, 2.35, 48.85)];
+		expect(groupPositionAt(fixes, 0.4 * hour)).toEqual([-0.12, 51.5]);
+	});
+
+	it('end the leg that framing considers', () => {
+		const brisbane = fix(0, 153.02, -27.47);
+		const incheon = [fix(11, 126.45, 37.45), fix(12, 126.64, 37.39)];
+		expect(framingBox([brisbane, ...incheon], 12 * hour)).toEqual([
+			[126.45, 37.39],
+			[126.64, 37.45]
+		]);
+	});
+});
+
+describe('lines', () => {
+	it('join fixes at walking pace but not a train ride', () => {
+		const walk = [fix(0, -0.12, 51.5), fix(0.5, -0.11, 51.505)];
+		const train = [fix(0, -0.12, 51.5), fix(1, -0.2, 52.4)];
+		expect(segments(walk)).toHaveLength(1);
+		expect(segments(train)).toEqual([]);
+	});
+});
+
+describe('withoutSpikes by person', () => {
+	it('keeps someone who went elsewhere, among the group fixes', () => {
+		const group = [fix(0, -0.12, 51.5, 1), fix(0.2, -0.13, 51.5, 1), fix(0.4, -0.12, 51.5, 1)];
+		const elsewhere = fix(0.1, -1.55, 53.8, 2);
+		expect(withoutSpikes([group[0], elsewhere, group[1], group[2]])).toContain(elsewhere);
+	});
+});
+
+describe('detours', () => {
+	it('leave a jittery fix as a dot', () => {
+		const eiffel = fix(0, 2.2945, 48.8584);
+		const jitter = fix(0.1, 2.35, 48.89);
+		const stillEiffel = fix(0.2, 2.295, 48.858);
+		expect(segments([eiffel, jitter, stillEiffel])).toEqual([]);
+	});
+});

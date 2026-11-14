@@ -10,6 +10,14 @@ export interface Trail {
 	points: [number, number, number][];
 }
 
+// A precise location at a time, from a track point or a geotagged photo.
+export interface Fix {
+	time: number;
+	longitude: number;
+	latitude: number;
+	personId: number | null; // whose phone recorded it, if known
+}
+
 // A location precise enough to put on the map.
 export interface Place {
 	longitude: number;

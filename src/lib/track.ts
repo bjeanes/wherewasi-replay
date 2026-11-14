@@ -1,0 +1,191 @@
+import { distanceKm } from './geo.ts';
+import type { Fix } from './trip.ts';
+
+const HOUR_MS = 60 * 60 * 1000;
+const MAX_GROUND_KMH = 200; // faster than this between fixes means a flight or noise
+const MAX_LINE_KMH = 20; // faster than this, a line wouldn't follow the way we went
+const DETOUR_KM = 1; // a point this much out of the way, there and back, isn't joined
+const MIN_HOURS = 5 / 60; // fixes minutes apart are judged as if five minutes apart
+const JOIN_GAP_MS = 1 * HOUR_MS; // further apart than this, don't draw a line
+const LEG_GAP_MS = 6 * HOUR_MS; // further apart than this, a new leg of the trip starts
+const OWN_FIX_MS = 3 * HOUR_MS; // how recent someone's own fix must be to count
+const APART_KM = 30; // how far from the group that fix must be to show them apart
+const NEAR_MS = 2 * HOUR_MS; // either side of the moment, for framing the map
+const DAY_MS = 12 * HOUR_MS; // and the wider window whose box pulls the frame out
+const DAY_PULL = 1 / 3; // by this share of the way
+
+export type Position = [longitude: number, latitude: number];
+export type Box = [Position, Position];
+
+// Whether we could have got from one fix to the next on the ground in time.
+export function plausible(a: Fix, b: Fix, maxGapMs: number, maxKmh = MAX_GROUND_KMH): boolean {
+	const ms = Math.abs(b.time - a.time);
+	if (ms > maxGapMs) return false;
+	return distanceKm(a, b) / Math.max(ms / HOUR_MS, MIN_HOURS) <= maxKmh;
+}
+
+// Drops fixes that are an impossible detour from both neighbours when those
+// neighbours make sense together, such as my Latitude fixes jumping about on a
+// moving train, which were probably from cell towers. Each person's fixes, and
+// the photos, are checked as their own stream, so that someone who split from
+// the group isn't mistaken for noise. A run of two or more bad fixes vouches
+// for itself and gets through.
+export function withoutSpikes<T extends Fix>(fixes: T[]): T[] {
+	const streams = new Map<number | null, T[]>();
+	for (const fix of fixes) streams.set(fix.personId, [...(streams.get(fix.personId) ?? []), fix]);
+
+	const kept = new Set<T>();
+	for (const stream of streams.values()) {
+		stream.forEach((fix, index) => {
+			const before = stream[index - 1];
+			const after = stream[index + 1];
+			if (
+				!before ||
+				!after ||
+				plausible(before, fix, LEG_GAP_MS) ||
+				plausible(fix, after, LEG_GAP_MS) ||
+				!plausible(before, after, LEG_GAP_MS)
+			) {
+				kept.add(fix);
+			}
+		});
+	}
+	return fixes.filter((fix) => kept.has(fix));
+}
+
+// The run of fixes around an index that could have been travelled between on
+// the ground. Flights and long gaps separate legs.
+function legAround(fixes: Fix[], index: number): Fix[] {
+	let start = index;
+	while (start > 0 && plausible(fixes[start - 1], fixes[start], LEG_GAP_MS)) start--;
+	let end = index;
+	while (end < fixes.length - 1 && plausible(fixes[end], fixes[end + 1], LEG_GAP_MS)) end++;
+	return fixes.slice(start, end + 1);
+}
+
+function nearestFixIndex(fixes: Fix[], time: number): number {
+	let best = 0;
+	for (let index = 1; index < fixes.length; index++) {
+		if (Math.abs(fixes[index].time - time) < Math.abs(fixes[best].time - time)) best = index;
+	}
+	return best;
+}
+
+// Where the group was at a time, from the fixes either side. Between fixes that
+// can't be joined on the ground, such as either side of a flight, it snaps to
+// the nearer one.
+export function groupPositionAt(fixes: Fix[], time: number): Position | undefined {
+	if (fixes.length === 0) return undefined;
+	const after = fixes.findIndex((fix) => fix.time >= time);
+	if (after === -1) return positionOf(fixes[fixes.length - 1]);
+	if (after === 0) return positionOf(fixes[0]);
+
+	const a = fixes[after - 1];
+	const b = fixes[after];
+	if (!plausible(a, b, LEG_GAP_MS)) return positionOf(time - a.time < b.time - time ? a : b);
+	const share = b.time === a.time ? 0 : (time - a.time) / (b.time - a.time);
+	return [
+		a.longitude + (b.longitude - a.longitude) * share,
+		a.latitude + (b.latitude - a.latitude) * share
+	];
+}
+
+// Someone is shown apart from the group only when their own fix, close in time,
+// puts them well away from it.
+export function personPositionAt(
+	fixes: Fix[],
+	personId: number,
+	time: number,
+	group: Position
+): { position: Position; apart: boolean } {
+	let nearest: Fix | undefined;
+	for (const fix of fixes) {
+		if (fix.personId !== personId || Math.abs(fix.time - time) > OWN_FIX_MS) continue;
+		if (!nearest || Math.abs(fix.time - time) < Math.abs(nearest.time - time)) nearest = fix;
+	}
+	if (nearest) {
+		const own = positionOf(nearest);
+		const away = distanceKm(toLatLng(own), toLatLng(group));
+		if (away > APART_KM) return { position: own, apart: true };
+	}
+	return { position: group, apart: false };
+}
+
+// Runs of fixes close in time and at around walking pace, to draw as lines.
+// Between fixes this sparse, a line for a faster journey would cut straight
+// across the map instead of following the route. A fix that's a detour from
+// its neighbours, there and back, is left as a dot, since that's how jittery
+// fixes look in a city.
+export function segments(fixes: Fix[]): Position[][] {
+	const runs: Position[][] = [];
+	let run: Position[] = [];
+	const finish = () => {
+		if (run.length > 1) runs.push(run);
+		run = [];
+	};
+	fixes.forEach((fix, index) => {
+		if (detour(fixes[index - 1], fix, fixes[index + 1])) {
+			finish();
+			return;
+		}
+		const previous = run.length ? fixes[index - 1] : undefined;
+		if (previous && !plausible(previous, fix, JOIN_GAP_MS, MAX_LINE_KMH)) finish();
+		run.push(positionOf(fix));
+	});
+	finish();
+	return runs;
+}
+
+function detour(before: Fix | undefined, fix: Fix, after: Fix | undefined): boolean {
+	if (!before || !after) return false;
+	const direct = distanceKm(before, after);
+	return distanceKm(before, fix) + distanceKm(fix, after) > 2 * direct + DETOUR_KM;
+}
+
+// The box around every fix within a window either side of the moment.
+export function boundsAround(fixes: Fix[], time: number, windowMs: number): Box | undefined {
+	const near = fixes.filter((fix) => Math.abs(fix.time - time) <= windowMs);
+	if (near.length === 0) return undefined;
+	const longitudes = near.map((fix) => fix.longitude);
+	const latitudes = near.map((fix) => fix.latitude);
+	return [
+		[Math.min(...longitudes), Math.min(...latitudes)],
+		[Math.max(...longitudes), Math.max(...latitudes)]
+	];
+}
+
+// What to frame on the map: the fixes close to the moment, pulled part of the
+// way out towards the box around the rest of the day. A day spent in one place stays
+// zoomed in, and a travel day zooms out to show the route. Both stop at the
+// ends of the current leg, so a flight doesn't pull in the other end of it.
+export function framingBox(fixes: Fix[], time: number): Box | undefined {
+	if (fixes.length === 0) return undefined;
+	const nearest = nearestFixIndex(fixes, time);
+	const leg = legAround(fixes, nearest);
+	// Overnight there may be nothing close in time, so the nearest fix stands in.
+	const near = boundsAround(leg, time, NEAR_MS) ?? [
+		positionOf(fixes[nearest]),
+		positionOf(fixes[nearest])
+	];
+	const day = boundsAround(leg, time, DAY_MS);
+	if (!day) return near;
+
+	const [lng, lat] = [(near[0][0] + near[1][0]) / 2, (near[0][1] + near[1][1]) / 2];
+	const pulled = ([x, y]: Position): Position => [
+		lng + (x - lng) * DAY_PULL,
+		lat + (y - lat) * DAY_PULL
+	];
+	const [dayMin, dayMax] = [pulled(day[0]), pulled(day[1])];
+	return [
+		[Math.min(near[0][0], dayMin[0]), Math.min(near[0][1], dayMin[1])],
+		[Math.max(near[1][0], dayMax[0]), Math.max(near[1][1], dayMax[1])]
+	];
+}
+
+function positionOf(fix: Fix): Position {
+	return [fix.longitude, fix.latitude];
+}
+
+function toLatLng([longitude, latitude]: Position) {
+	return { longitude, latitude };
+}
