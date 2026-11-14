@@ -9,8 +9,9 @@ export class Moment {
 	// Which item was picked, when one was, since several can share a time.
 	item = $state<string>();
 
-	constructor(time: number) {
+	constructor(time: number, item?: string) {
 		this.time = time;
+		this.item = item;
 	}
 
 	set(time: number, source: MomentSource, item?: string) {
