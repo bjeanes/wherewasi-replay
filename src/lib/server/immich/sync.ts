@@ -82,9 +82,23 @@ export function choosePhotos(assets: AssetResponseDto[]) {
 	}
 
 	const size = (asset: AssetResponseDto) => asset.exifInfo?.fileSizeInByte ?? 0;
-	const photos = [...groups.values()].map((group) =>
-		group.reduce((best, asset) => (size(asset) > size(best) ? asset : best))
-	);
+	const located = (asset: AssetResponseDto) =>
+		asset.exifInfo?.latitude != null && asset.exifInfo?.longitude != null;
+	const photos = [...groups.values()].map((group) => {
+		const best = group.reduce((best, asset) => (size(asset) > size(best) ? asset : best));
+		// A smaller copy may know where it was taken when the original doesn't,
+		// perhaps because Google added a location to it.
+		const donor = located(best) ? undefined : group.find(located);
+		if (!donor) return best;
+		return {
+			...best,
+			exifInfo: {
+				...best.exifInfo,
+				latitude: donor.exifInfo!.latitude,
+				longitude: donor.exifInfo!.longitude
+			}
+		};
+	});
 
 	return { photos, duplicatesSkipped: viewable.length - photos.length };
 }

@@ -46,6 +46,22 @@ describe('choosePhotos', () => {
 	});
 });
 
+describe('choosePhotos locations', () => {
+	it('takes the location from a duplicate when the copy kept has none', () => {
+		const { photos } = choosePhotos([
+			asset('original', { duplicateId: 'd', exifInfo: { fileSizeInByte: 4_000_000 } }),
+			asset('copy', {
+				duplicateId: 'd',
+				exifInfo: { fileSizeInByte: 900_000, latitude: 52.52, longitude: 13.4 }
+			})
+		]);
+
+		expect(photos.map(({ id, exifInfo }) => [id, exifInfo?.latitude, exifInfo?.longitude])).toEqual(
+			[['original', 52.52, 13.4]]
+		);
+	});
+});
+
 describe('syncImmich', () => {
 	const people = (db: ReturnType<typeof openDatabase>) =>
 		db.prepare('SELECT name, immich_person_id FROM people ORDER BY name').all();
