@@ -5,7 +5,9 @@ import {
 	groupPositionAt,
 	ownPositionAt,
 	together,
+	whereEveryoneWas,
 	segments,
+	sightings,
 	withoutSpikes
 } from './track.ts';
 import type { Fix } from './trip.ts';
@@ -48,6 +50,54 @@ describe('ownPositionAt', () => {
 	it("doesn't place someone whose fixes are hours away", () => {
 		expect(ownPositionAt([fix(0, -1.55, 53.8, 2)], 7 * hour)).toBeUndefined();
 		expect(ownPositionAt([], 0)).toBeUndefined();
+	});
+});
+
+describe('sightings', () => {
+	it('places people by the photos they are in', () => {
+		const riNearOxford = fix(0, -1.26, 51.75, 2);
+		const sightingsByPerson = sightings(
+			[riNearOxford],
+			[
+				// Tess with Remy, and no GPS: placed where Remy was.
+				{ takenAt: 1 * hour, place: null, pictured: [2, 3] },
+				// Sasha alone, with GPS.
+				{ takenAt: 2 * hour, place: { longitude: -1.25, latitude: 51.76 }, pictured: [4] },
+				// Nobody placed, so nothing learnt.
+				{ takenAt: 3 * hour, place: null, pictured: [3, 4] }
+			]
+		);
+		expect(sightingsByPerson.get(3)).toEqual([fix(1, -1.26, 51.75, 3)]);
+		expect(sightingsByPerson.get(4)).toEqual([fix(2, -1.25, 51.76, 4)]);
+		expect(sightingsByPerson.get(2)).toEqual([riNearOxford]);
+	});
+});
+
+describe('whereEveryoneWas', () => {
+	const london: [number, number] = [-0.11, 51.53];
+	const nearOxford: [number, number] = [-1.01, 51.51];
+
+	it('puts someone nothing places with everyone else', () => {
+		const sighted = new Map([[1, [fix(0, ...london, 1)]]]);
+		expect(whereEveryoneWas(sighted, [1, 3], 1 * hour, undefined)).toEqual({
+			groups: [{ keys: [1, 3], position: london }],
+			somewhere: []
+		});
+	});
+
+	it('leaves them somewhere when the others are apart', () => {
+		const sighted = new Map([
+			[1, [fix(0, ...london, 1)]],
+			[2, [fix(0, ...nearOxford, 2)]]
+		]);
+		expect(whereEveryoneWas(sighted, [1, 2, 3], 1 * hour, undefined).somewhere).toEqual([3]);
+	});
+
+	it("falls back to the party's track when nobody is placed", () => {
+		expect(whereEveryoneWas(new Map(), [1, 3], 0, london)).toEqual({
+			groups: [{ keys: [1, 3], position: london }],
+			somewhere: []
+		});
 	});
 });
 

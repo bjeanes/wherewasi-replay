@@ -8,7 +8,13 @@
 	import { colourOf, currentIndex, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import { distanceKm } from '#lib/geo.ts';
-	import { framingBox, groupPositionAt, ownPositionAt, segments, together } from '#lib/track.ts';
+	import {
+		framingBox,
+		groupPositionAt,
+		segments,
+		sightings,
+		whereEveryoneWas
+	} from '#lib/track.ts';
 	import type { TripData } from '#lib/trip.ts';
 
 	let { data, items, moment }: { data: TripData; items: Item[]; moment: Moment } = $props();
@@ -31,6 +37,7 @@
 	const travellers = $derived(
 		data.people.filter((person) => data.fixes.some((fix) => fix.personId === person.id))
 	);
+	const sighted = $derived(sightings(data.fixes, data.photos));
 	// The items being shown that can be pinned on the map.
 	const located = $derived(
 		items.filter((item) => (item.kind === 'photo' ? item.photo.place : item.note.place))
@@ -124,7 +131,9 @@
 				});
 
 				await Promise.all(
-					data.people.filter((person) => person.traveller && person.hasFace).map(addFaceMarker)
+					data.people
+						.filter((person) => person.hasFace && (person.traveller || sighted.has(person.id)))
+						.map(addFaceMarker)
 				);
 				if (destroyed) return;
 
@@ -261,32 +270,29 @@
 		return map?.hasImage(`face-${personId}`) ? `face-${personId}` : '';
 	}
 
-	const ownFixes = $derived(
-		new Map(
-			travellers.map((person) => [
-				person.id,
-				data.fixes.filter((fix) => fix.personId === person.id)
-			])
-		)
-	);
+	// Travellers the map can't place at the moment, listed as somewhere.
+	let unplaced = $state<number[]>([]);
 
-	// Each person where their own fixes put them, with anyone close together
-	// sharing a pin of side-by-side faces. Someone without a recent fix of their
-	// own is assumed to be with the group.
+	// Everyone where the map can place them, with anyone close together sharing
+	// a pin of side-by-side faces.
 	function nowPins(time: number) {
 		const group = groupPositionAt(data.fixes, time);
-		if (!group) return { pins: [], group };
-		const placed = travellers.map((person) => ({
-			key: person.id,
-			position: ownPositionAt(ownFixes.get(person.id) ?? [], time) ?? group
-		}));
-		const pins = together(placed).flatMap(({ keys, position }) =>
-			keys.map((id, index) => ({
+		const { groups, somewhere } = whereEveryoneWas(
+			sighted,
+			travellers.map((person) => person.id),
+			time,
+			group
+		);
+		if (somewhere.join() !== unplaced.join()) unplaced = somewhere;
+		// Someone outside the legend only gets a pin if their face says who it is.
+		const shown = (id: number) => travellers.some((person) => person.id === id) || faceOf(id);
+		const pins = groups.flatMap(({ keys, position }) =>
+			keys.filter(shown).map((id, index, kept) => ({
 				key: id,
 				position,
 				properties: {
 					face: faceOf(id),
-					offset: [(index - (keys.length - 1) / 2) * FACE_SPACING_PX, 0],
+					offset: [(index - (kept.length - 1) / 2) * FACE_SPACING_PX, 0],
 					colour: colourOf(data.people, id),
 					radius: 8
 				}
@@ -447,6 +453,7 @@
 		<li>
 			<span class="swatch" style:background={colourOf(data.people, person.id)}></span>
 			{person.name}
+			{#if unplaced.includes(person.id)}<span class="somewhere">somewhere</span>{/if}
 		</li>
 	{/each}
 	<li><span class="swatch" style:background="#888"></span> Photos</li>
@@ -470,6 +477,12 @@
 		font:
 			13px/1.6 system-ui,
 			sans-serif;
+	}
+
+	.somewhere {
+		margin-left: 4px;
+		color: #888;
+		font-style: italic;
 	}
 
 	.swatch {

@@ -1,4 +1,4 @@
-import { distanceKm } from './geo.ts';
+import { distanceKm, type LatLng } from './geo.ts';
 import type { Fix } from './trip.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -142,6 +142,83 @@ export function ownPositionAt(own: Fix[], time: number): Position | undefined {
 	const near = [own[after - 1], own[after]].filter((fix) => fix !== undefined);
 	if (near.every((fix) => Math.abs(fix.time - time) > OWN_FIX_MS)) return undefined;
 	return groupPositionAt(own, time);
+}
+
+// Each person's fixes, together with the photos they're in where we know
+// where those were taken. A photo is placed by its own GPS or, failing that,
+// by whoever in it has a fix of their own closest in time. That puts people
+// without a phone of their own, or with one that went quiet, where the
+// photos show them. Someone's own fixes take precedence, so that a face
+// recognised wrongly can't drag them across the map.
+export function sightings(
+	fixes: Fix[],
+	photos: { takenAt: number; place: LatLng | null; pictured: number[] }[]
+): Map<number, Fix[]> {
+	const own = new Map<number, Fix[]>();
+	for (const fix of fixes) {
+		if (fix.personId === null) continue;
+		if (!own.has(fix.personId)) own.set(fix.personId, []);
+		own.get(fix.personId)!.push(fix);
+	}
+
+	const byPerson = new Map([...own].map(([id, list]) => [id, [...list]]));
+	for (const photo of photos) {
+		let place: LatLng | undefined = photo.place ?? undefined;
+		if (!place) {
+			const closest = photo.pictured
+				.map((id) => ({ id, gap: nearestGap(own.get(id) ?? [], photo.takenAt) }))
+				.sort((a, b) => a.gap - b.gap)[0];
+			const position = closest && ownPositionAt(own.get(closest.id) ?? [], photo.takenAt);
+			if (position) place = toLatLng(position);
+		}
+		if (!place) continue;
+		for (const id of photo.pictured) {
+			if (ownPositionAt(own.get(id) ?? [], photo.takenAt)) continue;
+			if (!byPerson.has(id)) byPerson.set(id, []);
+			byPerson.get(id)!.push({ time: photo.takenAt, ...place, personId: id });
+		}
+	}
+	for (const list of byPerson.values()) list.sort((a, b) => a.time - b.time);
+	return byPerson;
+}
+
+function nearestGap(fixes: Fix[], time: number): number {
+	const after = firstAtOrAfter(fixes, time);
+	return Math.min(
+		Infinity,
+		...[fixes[after - 1], fixes[after]]
+			.filter((fix) => fix !== undefined)
+			.map((fix) => Math.abs(fix.time - time))
+	);
+}
+
+// Where everyone was at a time, in groups close enough to share a pin. A
+// traveller nothing places is assumed to be with the other travellers, or
+// where the whole party's track puts them when none can be placed. If the
+// other travellers are apart, there's no telling which of them they were
+// with, so they're left somewhere. Others, such as a friend in a photo,
+// don't count, since they may only have been with us for lunch.
+export function whereEveryoneWas(
+	sighted: Map<number, Fix[]>,
+	travellers: number[],
+	time: number,
+	party: Position | undefined
+): { groups: { keys: number[]; position: Position }[]; somewhere: number[] } {
+	const placed = [...sighted].flatMap(([key, fixes]) => {
+		const position = ownPositionAt(fixes, time);
+		return position ? [{ key, position }] : [];
+	});
+	const missing = travellers.filter((id) => !placed.some(({ key }) => key === id));
+	const travelling = together(placed).filter(({ keys }) =>
+		keys.some((key) => travellers.includes(key))
+	);
+	const assumed =
+		travelling.length === 1 ? travelling[0].position : travelling.length === 0 ? party : undefined;
+	if (!assumed) return { groups: together(placed), somewhere: missing };
+	return {
+		groups: together([...placed, ...missing.map((key) => ({ key, position: assumed }))]),
+		somewhere: []
+	};
 }
 
 // Groups people whose positions are close enough to share a pin, each group at
