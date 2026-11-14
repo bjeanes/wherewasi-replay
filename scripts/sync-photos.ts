@@ -10,7 +10,7 @@ const db = openDatabase(env('DATABASE_PATH'));
 connectImmich(env('IMMICH_URL'), env('IMMICH_API_KEY'));
 
 const [people, assets] = await Promise.all([listPeople(), searchTripAssets(trip)]);
-const report = syncImmich(db, { people, assets });
+const report = syncImmich(db, { people, assets, clockOffsets: trip.cameraClockOffsets });
 
 console.log(
 	`Synced ${report.photos} photos, skipping ${report.duplicatesSkipped} duplicates ` +
