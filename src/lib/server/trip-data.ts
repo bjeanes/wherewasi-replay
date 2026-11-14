@@ -115,11 +115,12 @@ export function tripData(db: DatabaseSync): TripData {
 	}[];
 
 	const { days, local } = itinerary(fixes, [
+		// Only a photo whose location is on the map names a place, so one that
+		// was set aside as stale or a spike doesn't.
 		...photoRows.map((row) => ({
 			time: row.taken_at,
 			kind: 'photo' as const,
-			city: row.city,
-			country: row.country
+			...(placed.has(`photo:${row.id}`) && { city: row.city, country: row.country })
 		})),
 		...noteRows.map((row) => ({ time: row.occurred_at, kind: 'note' as const }))
 	]);

@@ -117,6 +117,32 @@ describe('withoutSpikes', () => {
 			leeds
 		]);
 	});
+
+	it('drops a stale fix reported more than once', () => {
+		const doncaster = fix(0, -1.2, 53.58);
+		const newark = [fix(0.02, -0.79, 53.07), fix(0.05, -0.79, 53.07)];
+		const wakefield = fix(0.13, -1.47, 53.66);
+		expect(withoutSpikes([doncaster, ...newark, wakefield])).toEqual([doncaster, wakefield]);
+	});
+
+	it('keeps a real fix just before a spike', () => {
+		const doncaster = [fix(0, -1.2, 53.58), fix(0.1, -1.2, 53.58)];
+		const london = fix(0.15, -0.13, 51.51);
+		const stillDoncaster = fix(0.2, -1.2, 53.58);
+		expect(withoutSpikes([...doncaster, london, stillDoncaster])).toEqual([
+			...doncaster,
+			stillDoncaster
+		]);
+	});
+
+	it('checks photos against everyone, but a person only against themselves', () => {
+		const manchester = fix(0, -2.23, 53.48);
+		const photoInLondon = fix(0.25, -0.13, 51.51, null);
+		const riInLondon = fix(0.3, -0.13, 51.51, 2);
+		const lakes = fix(2.8, -2.96, 54.43);
+		expect(withoutSpikes([manchester, photoInLondon, lakes])).toEqual([manchester, lakes]);
+		expect(withoutSpikes([manchester, riInLondon, lakes])).toEqual([manchester, riInLondon, lakes]);
+	});
 });
 
 describe('implausible joins', () => {

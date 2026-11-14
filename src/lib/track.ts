@@ -13,6 +13,8 @@ const APART_KM = 30; // how far from the group that fix must be to show them apa
 const NEAR_MS = 2 * HOUR_MS; // either side of the moment, for framing the map
 const DAY_MS = 12 * HOUR_MS; // and the wider window whose box pulls the frame out
 const DAY_PULL = 1 / 3; // by this share of the way
+const MAX_SPIKE_RUN = 3; // fixes in a row that can be dropped as one detour
+const SPIKE_KM = 50; // how much further each makes the journey, there and back
 
 export type Position = [longitude: number, latitude: number];
 export type Box = [Position, Position];
@@ -24,33 +26,63 @@ export function plausible(a: Fix, b: Fix, maxGapMs: number, maxKmh = MAX_GROUND_
 	return distanceKm(a, b) / Math.max(ms / HOUR_MS, MIN_HOURS) <= maxKmh;
 }
 
-// Drops fixes that are an impossible detour from both neighbours when those
-// neighbours make sense together, such as my Latitude fixes jumping about on a
-// moving train, which were probably from cell towers. Each person's fixes, and
-// the photos, are checked as their own stream, so that someone who split from
-// the group isn't mistaken for noise. A run of two or more bad fixes vouches
-// for itself and gets through.
+// Drops short runs of fixes that are an impossible detour from the fixes either
+// side when those make sense together, such as my Latitude fixes jumping about
+// on a moving train, which were probably from cell towers. The same stale fix
+// was sometimes reported a few times before the phone caught up.
+//
+// Each person's fixes, and the photos, are checked as their own stream, so
+// that someone who split from the group isn't mistaken for noise. A photo is
+// then checked against the fixes either side of it too, since its own stream
+// can be too sparse to show it up, but only where both are the same person's.
 export function withoutSpikes<T extends Fix>(fixes: T[]): T[] {
 	const streams = new Map<number | null, T[]>();
 	for (const fix of fixes) streams.set(fix.personId, [...(streams.get(fix.personId) ?? []), fix]);
 
-	const kept = new Set<T>();
-	for (const stream of streams.values()) {
-		stream.forEach((fix, index) => {
-			const before = stream[index - 1];
-			const after = stream[index + 1];
+	const dropped = new Set<T>();
+	for (const stream of streams.values()) dropSpikes(stream, dropped);
+	dropSpikes(
+		fixes.filter((fix) => !dropped.has(fix)),
+		dropped,
+		(fix) => fix.personId === null,
+		(before, after) => before.personId !== null && before.personId === after.personId
+	);
+	return fixes.filter((fix) => !dropped.has(fix));
+}
+
+function dropSpikes<T extends Fix>(
+	stream: T[],
+	dropped: Set<T>,
+	eligible: (fix: T) => boolean = () => true,
+	comparable: (before: T, after: T) => boolean = () => true
+) {
+	let before = stream[0];
+	for (let start = 1; start < stream.length - 1; start++) {
+		let spike = false;
+		for (let length = 1; length <= MAX_SPIKE_RUN && start + length < stream.length; length++) {
+			const run = stream.slice(start, start + length);
+			if (!run.every(eligible)) break;
+			const after = stream[start + length];
+			const first = run[0];
+			const last = run[run.length - 1];
+			const direct = distanceKm(before, after);
+			// Out of the way and back again, with at least one leg too fast to
+			// have happened. One leg on its own can look possible, such as from
+			// a photo wrongly in London to the Lake District hours later.
 			if (
-				!before ||
-				!after ||
-				plausible(before, fix, LEG_GAP_MS) ||
-				plausible(fix, after, LEG_GAP_MS) ||
-				!plausible(before, after, LEG_GAP_MS)
+				comparable(before, after) &&
+				plausible(before, after, LEG_GAP_MS) &&
+				(!plausible(before, first, LEG_GAP_MS) || !plausible(last, after, LEG_GAP_MS)) &&
+				run.every((fix) => distanceKm(before, fix) + distanceKm(fix, after) - direct > SPIKE_KM)
 			) {
-				kept.add(fix);
+				for (const fix of run) dropped.add(fix);
+				start += length - 1;
+				spike = true;
+				break;
 			}
-		});
+		}
+		if (!spike) before = stream[start];
 	}
-	return fixes.filter((fix) => kept.has(fix));
 }
 
 // The run of fixes around an index that could have been travelled between on
