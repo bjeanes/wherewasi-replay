@@ -10,26 +10,33 @@ export interface Trail {
 	points: [number, number, number][];
 }
 
-export interface LocatedNote {
+// A location precise enough to put on the map.
+export interface Place {
+	longitude: number;
+	latitude: number;
+}
+
+export interface Note {
 	id: number;
 	personId: number | null;
 	occurredAt: number;
 	body: string;
-	longitude: number;
-	latitude: number;
-	accuracy: number | null;
+	place: Place | null;
 }
 
-export interface LocatedPhoto {
+export interface Photo {
 	id: string;
 	takenAt: number;
-	longitude: number;
-	latitude: number;
+	kind: 'image' | 'video';
+	width: number | null;
+	height: number | null;
+	thumbhash: string | null;
+	place: Place | null;
 }
 
 export interface TripData {
 	people: Person[];
 	trails: Trail[];
-	notes: LocatedNote[];
-	photos: LocatedPhoto[];
+	notes: Note[];
+	photos: Photo[];
 }

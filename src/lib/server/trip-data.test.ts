@@ -3,7 +3,7 @@ import { openDatabase } from './db.ts';
 import { tripData } from './trip-data.ts';
 
 describe('tripData', () => {
-	it('builds a trail per person and leaves coarse locations off the map', () => {
+	it('builds a trail per person and only places what is precise enough to map', () => {
 		const db = openDatabase(':memory:');
 		db.exec(`
 			INSERT INTO people (id, name) VALUES (1, 'Bo'), (2, 'Remy');
@@ -33,8 +33,14 @@ describe('tripData', () => {
 			},
 			{ personId: 2, points: [[12.5, 41.9, 1200]] }
 		]);
-		expect(data.notes.map((note) => note.body)).toEqual(['Paris']);
-		expect(data.photos.map((photo) => photo.id)).toEqual(['geotagged']);
+		expect(data.notes.map(({ body, place }) => ({ body, place }))).toEqual([
+			{ body: 'Incheon, apparently', place: null },
+			{ body: 'Paris', place: { longitude: 2.35, latitude: 48.85 } }
+		]);
+		expect(data.photos.map(({ id, place }) => ({ id, place }))).toEqual([
+			{ id: 'geotagged', place: { longitude: -0.12, latitude: 51.5 } },
+			{ id: 'untagged', place: null }
+		]);
 		expect(data.people.map((person) => person.name)).toEqual(['Bo', 'Remy']);
 	});
 });

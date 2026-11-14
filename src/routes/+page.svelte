@@ -1,12 +1,71 @@
 <script lang="ts">
+	import Gallery from '#lib/components/Gallery.svelte';
+	import Preview from '#lib/components/Preview.svelte';
+	import Timeline from '#lib/components/Timeline.svelte';
 	import TripMap from '#lib/components/TripMap.svelte';
+	import { itemsOf } from '#lib/explore.ts';
+	import { Moment } from '#lib/moment.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	const items = $derived(itemsOf(data.photos, data.notes));
+	// svelte-ignore state_referenced_locally
+	const moment = new Moment(items[0]?.time ?? 0);
+	let open = $state<number | null>(null);
+
+	function show(index: number) {
+		open = Math.min(items.length - 1, Math.max(0, index));
+		moment.set(items[open].time, 'preview');
+	}
 </script>
 
 <svelte:head>
 	<title>Where Was I</title>
 </svelte:head>
 
-<TripMap {data} />
+<div class="explore">
+	<section class="gallery">
+		<Gallery {items} people={data.people} {moment} onopen={show} />
+	</section>
+	<section class="map">
+		<TripMap {data} {moment} />
+	</section>
+	<footer class="timeline">
+		<Timeline {items} {moment} />
+	</footer>
+</div>
+
+{#if open !== null}
+	<Preview
+		item={items[open]}
+		people={data.people}
+		onclose={() => (open = null)}
+		onstep={(by) => show(open! + by)}
+	/>
+{/if}
+
+<style>
+	:global(body) {
+		margin: 0;
+		font-family: system-ui, sans-serif;
+	}
+
+	.explore {
+		display: grid;
+		grid-template: 1fr 64px / minmax(320px, 45%) 1fr;
+		height: 100dvh;
+	}
+
+	.gallery {
+		min-height: 0;
+	}
+
+	.map {
+		position: relative;
+	}
+
+	.timeline {
+		grid-column: 1 / -1;
+	}
+</style>
