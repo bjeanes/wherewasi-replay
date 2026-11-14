@@ -72,5 +72,10 @@ export const migrations: string[] = [
 		person_id INTEGER NOT NULL REFERENCES people (id),
 		PRIMARY KEY (photo_id, person_id)
 	) STRICT;
+	`,
+	`
+	ALTER TABLE photos ADD COLUMN city TEXT;
+	ALTER TABLE photos ADD COLUMN state TEXT;
+	ALTER TABLE photos ADD COLUMN country TEXT;
 	`
 ];
