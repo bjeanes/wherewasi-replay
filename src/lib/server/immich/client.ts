@@ -1,4 +1,12 @@
-import { init, isHttpError, searchAssets, type AssetResponseDto } from '@immich/sdk';
+import {
+	getAssetInfo,
+	init,
+	isHttpError,
+	searchAssets,
+	updateAssets,
+	type AssetBulkUpdateDto,
+	type AssetResponseDto
+} from '@immich/sdk';
 import type { Trip } from '../trip.ts';
 
 export function connectImmich(url: string, apiKey: string): void {
@@ -51,3 +59,16 @@ export async function searchTripAssets(trip: Trip): Promise<AssetResponseDto[]> 
 
 	return [...assets.values()];
 }
+
+// Only absolute values, so that retrying or re-applying an update is harmless.
+// `dateTimeRelative` would shift a photo again each time.
+export type AssetUpdate = Pick<
+	AssetBulkUpdateDto,
+	'dateTimeOriginal' | 'timeZone' | 'latitude' | 'longitude' | 'description'
+>;
+
+export const immichAssets = {
+	get: (id: string) => withRetries(() => getAssetInfo({ id })),
+	update: (id: string, update: AssetUpdate) =>
+		withRetries(() => updateAssets({ assetBulkUpdateDto: { ...update, ids: [id] } }))
+};

@@ -26,6 +26,7 @@ Settings come from the environment, or from a `.env` file in the repo root.
 | `IMMICH_URL`      | The Immich server, e.g. `https://photos.example.ts.net`. |
 | `IMMICH_API_KEY`  | An Immich API key. See below for the permissions.        |
 | `MEDIA_CACHE_DIR` | Where to cache thumbnails from Immich. Optional.         |
+| `CURATION_DIR`    | Where the curation scripts keep snapshots and journals.  |
 
 The trip config gives the trip a name and the window it covers. For the old
 app's data, it maps each user ID to that person's full name, as Immich knows
@@ -70,3 +71,29 @@ whatever manages that directory.
 
 The sync and the app need an API key with `asset.read`, `asset.view` and
 `person.read`.
+
+## Curating Immich
+
+Before the app can rely on Immich, some photos' metadata needs fixing in
+Immich itself, such as times from a camera whose clock was on the wrong
+timezone. Every fix goes through the same steps, so that each one can be
+reviewed beforehand and undone afterwards.
+
+```sh
+npm run immich:snapshot               # save every asset in the trip's window
+npm run immich:apply -- plan.json     # dry run: report what would change
+npm run immich:apply -- plan.json --write
+npm run immich:revert -- journal.jsonl --write
+```
+
+A plan lists each asset's current values and the values to set. When you
+apply it, `immich:apply` checks each asset first and skips any whose values have
+changed since the plan was made. Each applied change is appended to a journal
+in `CURATION_DIR`, which `immich:revert` can play back in reverse.
+
+Immich's update API types its fields as non-nullable. As such, `immich:revert`
+sets aside a change from an empty value (such as no timezone) and lists it. To
+undo one of those, look up the original value in the snapshot.
+
+Snapshots need an API key with `asset.read`. Applying and reverting also need
+`asset.update`.

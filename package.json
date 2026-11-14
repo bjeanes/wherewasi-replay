@@ -19,7 +19,10 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
-		"import:legacy": "node --env-file-if-exists=.env scripts/import-legacy.ts"
+		"import:legacy": "node --env-file-if-exists=.env scripts/import-legacy.ts",
+		"immich:snapshot": "node --env-file-if-exists=.env scripts/immich-snapshot.ts",
+		"immich:apply": "node --env-file-if-exists=.env scripts/immich-apply.ts",
+		"immich:revert": "node --env-file-if-exists=.env scripts/immich-revert.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
