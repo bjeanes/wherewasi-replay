@@ -38,5 +38,8 @@
 		"typescript-eslint": "^8.60.1",
 		"vite": "^8.3.0",
 		"vitest": "^4.1.8"
+	},
+	"dependencies": {
+		"@immich/sdk": "~3.4.0"
 	}
 }
