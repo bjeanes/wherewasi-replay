@@ -3,12 +3,7 @@ import { openDatabase } from '../src/lib/server/db.ts';
 import { importLegacyPoints, parsePoint } from '../src/lib/server/legacy/import.ts';
 import { readCopyBlock } from '../src/lib/server/legacy/pg-copy.ts';
 import { loadTrip } from '../src/lib/server/trip.ts';
-
-function env(name: string): string {
-	const value = process.env[name];
-	if (!value) throw new Error(`${name} is not set`);
-	return value;
-}
+import { env } from './lib/env.ts';
 
 const trip = loadTrip(env('TRIP_CONFIG'));
 const db = openDatabase(env('DATABASE_PATH'));

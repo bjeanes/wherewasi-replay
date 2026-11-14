@@ -50,5 +50,27 @@ export const migrations: string[] = [
 		tweet_id TEXT,
 		has_photo INTEGER NOT NULL CHECK (has_photo IN (0, 1))
 	) STRICT;
+	`,
+	`
+	CREATE TABLE photos (
+		id TEXT PRIMARY KEY, -- Immich asset ID
+		taken_at INTEGER NOT NULL, -- Unix milliseconds
+		time_zone TEXT,
+		latitude REAL,
+		longitude REAL,
+		kind TEXT NOT NULL CHECK (kind IN ('image', 'video')),
+		duration_ms INTEGER,
+		width INTEGER,
+		height INTEGER,
+		thumbhash TEXT
+	) STRICT;
+
+	CREATE INDEX photos_taken_at ON photos (taken_at);
+
+	CREATE TABLE pictured_people (
+		photo_id TEXT NOT NULL REFERENCES photos (id) ON DELETE CASCADE,
+		person_id INTEGER NOT NULL REFERENCES people (id),
+		PRIMARY KEY (photo_id, person_id)
+	) STRICT;
 	`
 ];
