@@ -63,8 +63,9 @@
           # The server listens on PORT (3000 by default). The database and the
           # media cache belong on volumes, with DATABASE_PATH, MEDIA_CACHE_DIR,
           # IMMICH_URL and IMMICH_API_KEY set in the environment, as absolute
-          # paths where they are paths. Run wherewasi-sync, with TRIP_CONFIG
-          # pointing at a mounted trip file, to sync from Immich.
+          # paths where they are paths. With TRIP_CONFIG pointing at a mounted
+          # trip file, the server syncs from Immich when it starts and hourly.
+          # wherewasi-sync runs a sync by hand.
           image = pkgs.dockerTools.buildLayeredImage {
             name = "wherewasi";
             tag = "latest";

@@ -20,6 +20,10 @@ export const variables = defineEnvVars({
 		description: 'An Immich API key with asset.view and person.read',
 		schema: required('IMMICH_API_KEY')
 	},
+	TRIP_CONFIG: {
+		description: 'The trip file, for syncing from Immich. Unset to only sync by hand.',
+		schema: (value) => value || undefined
+	},
 	MEDIA_CACHE_DIR: {
 		description: 'Where to cache thumbnails fetched from Immich. Unset to not cache.',
 		schema: (value) => value || undefined

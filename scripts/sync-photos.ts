@@ -1,16 +1,12 @@
 import { openDatabase } from '../src/lib/server/db.ts';
-import { connectImmich, searchTripAssets } from '../src/lib/server/immich/client.ts';
-import { listPeople } from '../src/lib/server/immich/people.ts';
-import { syncImmich } from '../src/lib/server/immich/sync.ts';
+import { syncTrip } from '../src/lib/server/immich/sync-trip.ts';
 import { loadTrip } from '../src/lib/server/trip.ts';
 import { env } from './lib/env.ts';
 
-const trip = loadTrip(env('TRIP_CONFIG'));
-const db = openDatabase(env('DATABASE_PATH'));
-connectImmich(env('IMMICH_URL'), env('IMMICH_API_KEY'));
-
-const [people, assets] = await Promise.all([listPeople(), searchTripAssets(trip)]);
-const report = syncImmich(db, { people, assets, clockOffsets: trip.cameraClockOffsets });
+const report = await syncTrip(openDatabase(env('DATABASE_PATH')), loadTrip(env('TRIP_CONFIG')), {
+	url: env('IMMICH_URL'),
+	apiKey: env('IMMICH_API_KEY')
+});
 
 console.log(
 	`Synced ${report.photos} photos, skipping ${report.duplicatesSkipped} duplicates ` +
