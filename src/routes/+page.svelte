@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
 	import CurrentItem from '#lib/components/CurrentItem.svelte';
+	import FaceFilter from '#lib/components/FaceFilter.svelte';
 	import Gallery from '#lib/components/Gallery.svelte';
 	import Preview from '#lib/components/Preview.svelte';
 	import Timeline from '#lib/components/Timeline.svelte';
@@ -15,10 +17,21 @@
 
 	const LINK_AFTER_MS = 150;
 
-	const items = $derived(itemsOf(data.photos, data.notes));
+	const everything = $derived(itemsOf(data.photos, data.notes));
+	// With anyone picked, only photos of any of them, and notes they wrote, are shown.
+	const picked = new SvelteSet<number>();
+	const items = $derived(
+		picked.size === 0
+			? everything
+			: everything.filter((item) =>
+					item.kind === 'photo'
+						? item.photo.pictured.some((id) => picked.has(id))
+						: item.note.personId !== null && picked.has(item.note.personId)
+				)
+	);
 	// A link to something that isn't in the trip opens at the start instead.
 	// svelte-ignore state_referenced_locally
-	const linked = items.find((item) => isLinked(item, page.url.searchParams)) ?? items[0];
+	const linked = everything.find((item) => isLinked(item, page.url.searchParams)) ?? everything[0];
 	const moment = new Moment(linked?.time ?? 0, linked && keyOf(linked));
 
 	function linkOf(item: Item): string {
@@ -64,12 +77,15 @@
 		<div class="current">
 			<CurrentItem {items} people={data.people} {moment} immichUrl={data.immichUrl} onopen={show} />
 		</div>
+		<div class="faces">
+			<FaceFilter people={data.people} photos={data.photos} selected={picked} />
+		</div>
 		<div class="gallery">
 			<Gallery {items} people={data.people} days={data.days} {moment} onopen={show} />
 		</div>
 	</section>
 	<section class="map">
-		<TripMap {data} {moment} />
+		<TripMap {data} {items} {moment} />
 	</section>
 	<footer class="timeline">
 		<Timeline {items} {moment} />
@@ -106,6 +122,10 @@
 	.current {
 		flex: 0 0 40%;
 		min-height: 0;
+	}
+
+	.faces {
+		flex: 0 0 46px;
 	}
 
 	.gallery {

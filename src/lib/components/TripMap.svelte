@@ -5,13 +5,13 @@
 	import type { GeoJSONSource, LngLatLike, Map as MapLibreMap } from 'maplibre-gl';
 	// MapLibre finds its worker relative to its own module, which Vite moves.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-	import { colourOf, currentIndex, itemsOf } from '#lib/explore.ts';
+	import { colourOf, currentIndex, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import { distanceKm } from '#lib/geo.ts';
 	import { framingBox, groupPositionAt, personPositionAt, segments } from '#lib/track.ts';
 	import type { TripData } from '#lib/trip.ts';
 
-	let { data, moment }: { data: TripData; moment: Moment } = $props();
+	let { data, items, moment }: { data: TripData; items: Item[]; moment: Moment } = $props();
 
 	const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 	const TRACK_COLOUR = '#3b6ea5';
@@ -31,11 +31,9 @@
 	const travellers = $derived(
 		data.people.filter((person) => data.fixes.some((fix) => fix.personId === person.id))
 	);
+	// The items being shown that can be pinned on the map.
 	const located = $derived(
-		itemsOf(
-			data.photos.filter((photo) => photo.place),
-			data.notes.filter((note) => note.place)
-		)
+		items.filter((item) => (item.kind === 'photo' ? item.photo.place : item.note.place))
 	);
 
 	onMount(() => {
