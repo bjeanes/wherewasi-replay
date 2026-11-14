@@ -18,11 +18,14 @@ npm run dev
 
 Settings come from the environment, or from a `.env` file in the repo root.
 
-| Variable        | Purpose                                                  |
-| --------------- | -------------------------------------------------------- |
-| `DATABASE_PATH` | SQLite database file, created and migrated on first use. |
-| `TRIP_CONFIG`   | The trip's JSON config. See `trip.example.json`.         |
-| `LEGACY_DUMP`   | The Heroku `pg_dump` of the original app's database.     |
+| Variable          | Purpose                                                  |
+| ----------------- | -------------------------------------------------------- |
+| `DATABASE_PATH`   | SQLite database file, created and migrated on first use. |
+| `TRIP_CONFIG`     | The trip's JSON config. See `trip.example.json`.         |
+| `LEGACY_DUMP`     | The Heroku `pg_dump` of the original app's database.     |
+| `IMMICH_URL`      | The Immich server, e.g. `https://photos.example.ts.net`. |
+| `IMMICH_API_KEY`  | An Immich API key. See below for the permissions.        |
+| `MEDIA_CACHE_DIR` | Where to cache thumbnails from Immich. Optional.         |
 
 The trip config gives the trip a name and the window it covers. For the old
 app's data, it maps each user ID to that person's full name, as Immich knows
@@ -47,3 +50,23 @@ they're no longer useful. You can also run the import again. It updates the
 rows it wrote before in place, and leaves alone any you've deleted in the app.
 The import never reads the dump's `users` table, which holds email addresses
 and password hashes.
+
+## Syncing photos
+
+```sh
+npm run sync:photos
+```
+
+The sync copies the metadata of the trip's photos from Immich, along with who
+is pictured in each. Anyone named in Immich who appears in the trip's photos
+gets a person here. The photos themselves stay in Immich. You can run the sync as often as you like, for
+instance after adding photos or naming faces in Immich. It doesn't change
+anything in Immich.
+
+The app serves thumbnails and previews itself, so that visitors never need
+access to Immich, and it only serves photos from the trip. If `MEDIA_CACHE_DIR`
+is set, the app keeps a copy of each one there. It leaves expiring them to
+whatever manages that directory.
+
+The sync and the app need an API key with `asset.read`, `asset.view` and
+`person.read`.
