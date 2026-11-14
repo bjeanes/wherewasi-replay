@@ -10,6 +10,22 @@ export function itemsOf(photos: Photo[], notes: Note[]): Item[] {
 	].sort((a, b) => a.time - b.time);
 }
 
+export function keyOf(item: Item): string {
+	return item.kind === 'photo' ? `photo:${item.photo.id}` : `note:${item.note.id}`;
+}
+
+// The item at the moment: the one picked if there was one, otherwise the
+// closest in time.
+export function currentIndex(items: Item[], moment: { time: number; item?: string }): number {
+	if (items.length === 0) return -1;
+	const nearest = nearestIndex(items, moment.time);
+	if (moment.item === undefined) return nearest;
+	for (let index = nearest; index < items.length && items[index].time === moment.time; index++) {
+		if (keyOf(items[index]) === moment.item) return index;
+	}
+	return nearest;
+}
+
 // The index of the item closest in time, given items sorted by time.
 export function nearestIndex(items: { time: number }[], time: number): number {
 	let low = 0;

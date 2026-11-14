@@ -4,7 +4,7 @@
 	import Preview from '#lib/components/Preview.svelte';
 	import Timeline from '#lib/components/Timeline.svelte';
 	import TripMap from '#lib/components/TripMap.svelte';
-	import { itemsOf } from '#lib/explore.ts';
+	import { itemsOf, keyOf } from '#lib/explore.ts';
 	import { Moment } from '#lib/moment.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -17,7 +17,7 @@
 
 	function show(index: number) {
 		open = Math.min(items.length - 1, Math.max(0, index));
-		moment.set(items[open].time, 'preview');
+		moment.set(items[open].time, 'preview', keyOf(items[open]));
 	}
 </script>
 

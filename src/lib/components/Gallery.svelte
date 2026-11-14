@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { thumbHashToDataURL } from 'thumbhash';
-	import { colourOf, dayOf, formatTime, nearestIndex, type Item } from '#lib/explore.ts';
+	import { colourOf, currentIndex, dayOf, formatTime, keyOf, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import type { Person } from '#lib/trip.ts';
 
@@ -76,7 +76,7 @@
 		)
 	);
 
-	const current = $derived(items.length ? nearestIndex(items, moment.time) : -1);
+	const current = $derived(currentIndex(items, moment));
 	let followedLayout: typeof layout | undefined;
 
 	// The line starts at the very top when scrolled to the top, so that the first
@@ -89,7 +89,7 @@
 	// way to open it without leaving the gallery.
 	function select(index: number) {
 		if (index === current) onopen(index);
-		else moment.set(items[index].time, 'gallery');
+		else moment.set(items[index].time, 'gallery', keyOf(items[index]));
 	}
 
 	// The scroll position that puts a point on the reading line.
@@ -109,7 +109,8 @@
 		if (row?.kind !== 'items') return;
 		// Moves through the row's tiles as the row passes the line.
 		const share = Math.min(0.999, Math.max(0, (line - row.top) / row.height));
-		moment.set(items[row.indices[Math.floor(share * row.indices.length)]].time, 'gallery');
+		const item = items[row.indices[Math.floor(share * row.indices.length)]];
+		moment.set(item.time, 'gallery', keyOf(item));
 	}
 
 	// Follows the moment when another view moves it, and keeps it in view when a

@@ -6,13 +6,16 @@ export type MomentSource = 'gallery' | 'map' | 'timeline' | 'preview';
 export class Moment {
 	time = $state(0);
 	source = $state<MomentSource | null>(null);
+	// Which item was picked, when one was, since several can share a time.
+	item = $state<string>();
 
 	constructor(time: number) {
 		this.time = time;
 	}
 
-	set(time: number, source: MomentSource) {
+	set(time: number, source: MomentSource, item?: string) {
 		this.time = time;
 		this.source = source;
+		this.item = item;
 	}
 }

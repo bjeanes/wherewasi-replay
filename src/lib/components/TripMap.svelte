@@ -5,7 +5,7 @@
 	import type { GeoJSONSource, LngLatLike, Map as MapLibreMap } from 'maplibre-gl';
 	// MapLibre finds its worker relative to its own module, which Vite moves.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-	import { colourOf, itemsOf, nearestIndex } from '#lib/explore.ts';
+	import { colourOf, currentIndex, itemsOf } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import { distanceKm } from '#lib/geo.ts';
 	import { framingBox, groupPositionAt, personPositionAt, segments } from '#lib/track.ts';
@@ -105,7 +105,11 @@
 							.filter((note) => note.place)
 							.map((note) => ({
 								position: [note.place!.longitude, note.place!.latitude],
-								properties: { time: note.occurredAt, colour: colourOf(data.people, note.personId) }
+								properties: {
+									time: note.occurredAt,
+									key: `note:${note.id}`,
+									colour: colourOf(data.people, note.personId)
+								}
 							}))
 					)
 				});
@@ -167,11 +171,12 @@
 					const nearby = created.queryRenderedFeatures(box, { layers: ['notes', 'fixes'] });
 					if (nearby.length === 0) return;
 					// A place can be passed weeks apart, so take the visit nearest the moment.
-					const times = nearby.map((feature) => feature.properties.time as number);
-					const time = times.reduce((best, time) =>
-						Math.abs(time - moment.time) < Math.abs(best - moment.time) ? time : best
+					const away = (feature: (typeof nearby)[number]) =>
+						Math.abs((feature.properties.time as number) - moment.time);
+					const chosen = nearby.reduce((best, feature) =>
+						away(feature) < away(best) ? feature : best
 					);
-					moment.set(time, 'map');
+					moment.set(chosen.properties.time, 'map', chosen.properties.key);
 				});
 
 				// Catches up with a moment that changed while the map was moving. Moves
@@ -287,7 +292,7 @@
 
 	function selectedPin(time: number) {
 		if (located.length === 0) return [];
-		const item = located[nearestIndex(located, time)];
+		const item = located[currentIndex(located, { time, item: moment.item })];
 		if (Math.abs(item.time - time) > SELECTED_WITHIN_MS) return [];
 		const place = item.kind === 'photo' ? item.photo.place! : item.note.place!;
 		const personId = item.kind === 'note' ? item.note.personId : null;

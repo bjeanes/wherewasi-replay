@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { colourOf, formatTime, nearestIndex, type Item } from '#lib/explore.ts';
+	import { colourOf, currentIndex, formatTime, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import type { Person } from '#lib/trip.ts';
 
@@ -13,7 +13,7 @@
 
 	const PREVIEW_AFTER_MS = 250;
 
-	const index = $derived(items.length ? nearestIndex(items, moment.time) : -1);
+	const index = $derived(currentIndex(items, moment));
 	const item = $derived(index === -1 ? undefined : items[index]);
 	const photoId = $derived(item?.kind === 'photo' ? item.photo.id : undefined);
 	const nameOf = (id: number | null) => people.find((person) => person.id === id)?.name;
