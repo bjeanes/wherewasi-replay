@@ -6,6 +6,7 @@ import { choosePhotos, syncImmich, type ImmichPerson } from './sync.ts';
 function asset(id: string, overrides: Partial<AssetResponseDto> = {}): AssetResponseDto {
 	return {
 		id,
+		originalFileName: `${id}.jpg`,
 		type: 'IMAGE',
 		visibility: 'timeline',
 		isTrashed: false,
@@ -43,6 +44,105 @@ describe('choosePhotos', () => {
 
 		expect(photos.map((photo) => photo.id)).toEqual(['original', 'video']);
 		expect(duplicatesSkipped).toBe(1);
+	});
+});
+
+describe('choosePhotos duplicates Immich has not matched', () => {
+	it('groups copies by file name, edit suffix and camera', () => {
+		const { photos, duplicatesSkipped } = choosePhotos([
+			asset('original', {
+				originalFileName: 'IMG_0659.JPG',
+				fileCreatedAt: '2010-03-22T00:03:38.000Z',
+				exifInfo: { fileSizeInByte: 2_000_000, model: 'iPhone 3GS' }
+			}),
+			asset('edit', {
+				originalFileName: 'IMG_0659_2.jpg',
+				fileCreatedAt: '2010-03-22T09:03:38.000Z',
+				exifInfo: { fileSizeInByte: 1_000_000, model: 'iPhone 3GS' }
+			}),
+			asset('takeout copy', {
+				originalFileName: 'IMG_0659.jpg',
+				fileCreatedAt: '2010-03-22T00:03:38.000Z',
+				exifInfo: { fileSizeInByte: 500_000 }
+			}),
+			asset('other phone', {
+				originalFileName: 'IMG_0659.JPG',
+				fileCreatedAt: '2010-03-22T00:05:00.000Z',
+				exifInfo: { fileSizeInByte: 3_000_000, model: 'iPhone 3G' }
+			}),
+			asset('weeks later', {
+				originalFileName: 'IMG_0659.JPG',
+				fileCreatedAt: '2010-04-22T00:03:38.000Z',
+				exifInfo: { fileSizeInByte: 2_000_000, model: 'iPhone 3GS' }
+			})
+		]);
+
+		expect(photos.map(({ id }) => id).sort()).toEqual(['original', 'other phone', 'weeks later']);
+		expect(duplicatesSkipped).toBe(2);
+	});
+});
+
+describe('choosePhotos duplicate matching edge cases', () => {
+	const at = (time: string) => `2010-04-10T${time}.000Z`;
+	const ids = (assets: AssetResponseDto[]) =>
+		choosePhotos(assets)
+			.photos.map(({ id }) => id)
+			.sort();
+
+	it("always honours Immich's own duplicates, even across cameras", () => {
+		expect(
+			ids([
+				asset('a', { duplicateId: 'd', exifInfo: { fileSizeInByte: 2, model: 'iPhone 3GS' } }),
+				asset('b', { duplicateId: 'd', exifInfo: { fileSizeInByte: 1, model: 'DMC-LX3' } })
+			])
+		).toEqual(['a']);
+	});
+
+	it('keeps a numbered sequence and generic names apart', () => {
+		const named = (id: string, originalFileName: string) =>
+			asset(id, { originalFileName, fileCreatedAt: at('12:00:00') });
+		expect(
+			ids([
+				named('p1', 'Paris_01.jpg'),
+				named('p2', 'Paris_02.jpg'),
+				named('i1', 'image.jpg'),
+				named('i2', 'image_1.jpg')
+			])
+		).toEqual(['i1', 'i2', 'p1', 'p2']);
+	});
+
+	it('never swaps a photo for a video of the same name', () => {
+		expect(
+			ids([
+				asset('still', { originalFileName: 'IMG_0700.JPG', fileCreatedAt: at('12:00:00') }),
+				asset('clip', {
+					originalFileName: 'IMG_0700.MOV',
+					type: 'VIDEO' as AssetResponseDto['type'],
+					fileCreatedAt: at('12:00:00'),
+					exifInfo: { fileSizeInByte: 9_000_000 }
+				})
+			])
+		).toEqual(['clip', 'still']);
+	});
+
+	it('joins a camera-less copy to the exact match whatever the order', () => {
+		const copy = asset('copy', {
+			originalFileName: 'IMG_0701.jpg',
+			fileCreatedAt: at('12:00:00'),
+			exifInfo: { fileSizeInByte: 1 }
+		});
+		const threeGs = asset('3gs', {
+			originalFileName: 'IMG_0701.JPG',
+			fileCreatedAt: at('12:00:00'),
+			exifInfo: { fileSizeInByte: 3, model: 'iPhone 3GS' }
+		});
+		const threeG = asset('3g', {
+			originalFileName: 'IMG_0701.JPG',
+			fileCreatedAt: at('13:00:00'),
+			exifInfo: { fileSizeInByte: 2, model: 'iPhone 3G' }
+		});
+		expect(ids([threeG, copy, threeGs])).toEqual(['3g', '3gs']);
+		expect(ids([copy, threeG, threeGs])).toEqual(['3g', '3gs']);
 	});
 });
 

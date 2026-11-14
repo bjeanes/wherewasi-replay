@@ -73,18 +73,12 @@ export function choosePhotos(assets: AssetResponseDto[]) {
 			(asset.type === 'IMAGE' || asset.type === 'VIDEO')
 	);
 
-	const groups = new Map<string, AssetResponseDto[]>();
-	for (const asset of viewable) {
-		const key = asset.duplicateId ?? asset.id;
-		const group = groups.get(key);
-		if (group) group.push(asset);
-		else groups.set(key, [asset]);
-	}
+	const groups = duplicateGroups(viewable);
 
 	const size = (asset: AssetResponseDto) => asset.exifInfo?.fileSizeInByte ?? 0;
 	const located = (asset: AssetResponseDto) =>
 		asset.exifInfo?.latitude != null && asset.exifInfo?.longitude != null;
-	const photos = [...groups.values()].map((group) => {
+	const photos = groups.map((group) => {
 		const best = group.reduce((best, asset) => (size(asset) > size(best) ? asset : best));
 		// A smaller copy may know where it was taken when the original doesn't,
 		// perhaps because Google added a location to it.
@@ -101,6 +95,100 @@ export function choosePhotos(assets: AssetResponseDto[]) {
 	});
 
 	return { photos, duplicatesSkipped: viewable.length - photos.length };
+}
+
+const LOST_ZONE_MS = 14 * 60 * 60 * 1000; // the furthest a lost timezone can shift a time
+const ZONE_STEP_MS = 15 * 60 * 1000; // timezones differ in whole steps of this
+const SAME_SECOND_MS = 2000; // give or take this
+
+// Groups Immich's duplicates, plus copies it hasn't matched yet. Those are
+// files with the same camera-style name (a counter of three or more digits),
+// the same extension give or take its case, and the same camera, unless one has
+// lost its camera details. An edited copy may carry a short suffix, as in
+// `IMG_0659_2`. Re-exported copies can also lose their timezone, which shifts
+// the time by whole quarter hours but leaves the seconds alone.
+function duplicateGroups(assets: AssetResponseDto[]): AssetResponseDto[][] {
+	const parent = new Map(assets.map((asset) => [asset, asset]));
+	const cameras = new Map(
+		assets.map((asset) => [asset, new Set(asset.exifInfo?.model ? [asset.exifInfo.model] : [])])
+	);
+	const root = (asset: AssetResponseDto): AssetResponseDto => {
+		while (parent.get(asset) !== asset) asset = parent.get(asset)!;
+		return asset;
+	};
+	const join = (a: AssetResponseDto, b: AssetResponseDto) => {
+		const [rootA, rootB] = [root(a), root(b)];
+		if (rootA === rootB) return;
+		parent.set(rootA, rootB);
+		cameras.set(rootB, new Set([...cameras.get(rootA)!, ...cameras.get(rootB)!]));
+	};
+	// A copy without camera details can join one camera's group, but not bridge
+	// two of them.
+	const oneCamera = (a: AssetResponseDto, b: AssetResponseDto) =>
+		new Set([...cameras.get(root(a))!, ...cameras.get(root(b))!]).size <= 1;
+
+	const byDuplicateId = new Map<string, AssetResponseDto>();
+	for (const asset of assets) {
+		if (!asset.duplicateId) continue;
+		const first = byDuplicateId.get(asset.duplicateId);
+		if (first) join(asset, first);
+		else byDuplicateId.set(asset.duplicateId, asset);
+	}
+
+	const byName = new Map<string, { asset: AssetResponseDto; edited: boolean }[]>();
+	for (const asset of assets) {
+		const name = cameraName(asset.originalFileName);
+		if (!name) continue;
+		const key = `${asset.type}|${name.base}|${name.extension}`;
+		const bucket = byName.get(key) ?? [];
+		bucket.push({ asset, edited: name.edited });
+		byName.set(key, bucket);
+	}
+
+	for (const bucket of byName.values()) {
+		for (const { asset, edited } of bucket) {
+			const candidates = bucket.filter(
+				(other) =>
+					other.asset !== asset &&
+					!(edited && other.edited) &&
+					shiftedByZone(asset, other.asset) !== undefined
+			);
+			candidates.sort((a, b) => shiftedByZone(asset, a.asset)! - shiftedByZone(asset, b.asset)!);
+			const closest = candidates.find((other) => oneCamera(asset, other.asset));
+			if (closest) join(asset, closest.asset);
+		}
+	}
+
+	const groups = new Map<AssetResponseDto, AssetResponseDto[]>();
+	for (const asset of assets) {
+		const key = root(asset);
+		const group = groups.get(key) ?? [];
+		group.push(asset);
+		groups.set(key, group);
+	}
+	return [...groups.values()];
+}
+
+function cameraName(
+	fileName: string
+): { base: string; extension: string; edited: boolean } | undefined {
+	const match = /^(.*\d{3,})(_\d{1,2})?\.([^.]+)$/.exec(fileName);
+	if (!match) return undefined;
+	return {
+		base: match[1].toLowerCase(),
+		extension: match[3].toLowerCase(),
+		edited: match[2] !== undefined
+	};
+}
+
+// How far apart two copies' times are, if the difference could only be a lost
+// timezone.
+function shiftedByZone(a: AssetResponseDto, b: AssetResponseDto): number | undefined {
+	const difference = Math.abs(Date.parse(a.fileCreatedAt) - Date.parse(b.fileCreatedAt));
+	if (difference > LOST_ZONE_MS) return undefined;
+	const offStep = difference % ZONE_STEP_MS;
+	if (Math.min(offStep, ZONE_STEP_MS - offStep) > SAME_SECOND_MS) return undefined;
+	return difference;
 }
 
 function syncPeople(
