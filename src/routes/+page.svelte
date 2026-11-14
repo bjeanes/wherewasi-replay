@@ -28,7 +28,7 @@
 <div class="explore">
 	<section class="sidebar">
 		<div class="current">
-			<CurrentItem {items} people={data.people} {moment} onopen={show} />
+			<CurrentItem {items} people={data.people} {moment} immichUrl={data.immichUrl} onopen={show} />
 		</div>
 		<div class="gallery">
 			<Gallery {items} people={data.people} {moment} onopen={show} />

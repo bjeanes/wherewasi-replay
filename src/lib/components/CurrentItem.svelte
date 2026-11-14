@@ -7,9 +7,15 @@
 		items,
 		people,
 		moment,
+		immichUrl,
 		onopen
-	}: { items: Item[]; people: Person[]; moment: Moment; onopen: (index: number) => void } =
-		$props();
+	}: {
+		items: Item[];
+		people: Person[];
+		moment: Moment;
+		immichUrl: string;
+		onopen: (index: number) => void;
+	} = $props();
 
 	const PREVIEW_AFTER_MS = 250;
 
@@ -38,54 +44,100 @@
 		return () => clearTimeout(timer);
 	});
 
+	let copied = $state<{ id: string; ok: boolean }>();
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	async function copy(id: string) {
+		let ok = true;
+		try {
+			await navigator.clipboard.writeText(id);
+		} catch {
+			// writeText rejects outside a secure context, or without permission.
+			ok = false;
+		}
+		copied = { id, ok };
+		clearTimeout(copiedTimer);
+		copiedTimer = setTimeout(() => (copied = undefined), 1500);
+	}
+
 	const hide = (event: Event) =>
 		((event.currentTarget as HTMLImageElement).style.visibility = 'hidden');
 </script>
 
 {#if item}
-	<button
-		class="current"
-		onclick={() => onopen(index)}
-		aria-label="Open {item.kind === 'photo' ? 'photo' : 'note'} from {formatTime(item.time)}"
-	>
-		{#if item.kind === 'photo'}
-			{#key item.photo.id}
-				<span class="frame">
-					<img src="/media/photos/{item.photo.id}/thumbnail" alt="" onerror={hide} />
-					{#if previewFor === item.photo.id}
-						<img
-							class="preview"
-							src="/media/photos/{item.photo.id}/preview"
-							alt=""
-							onerror={hide}
-						/>
-					{/if}
+	<div class="current">
+		<button
+			class="open"
+			onclick={() => onopen(index)}
+			aria-label="Open {item.kind === 'photo' ? 'photo' : 'note'} from {formatTime(item.time)}"
+		>
+			{#if item.kind === 'photo'}
+				{#key item.photo.id}
+					<span class="frame">
+						<img src="/media/photos/{item.photo.id}/thumbnail" alt="" onerror={hide} />
+						{#if previewFor === item.photo.id}
+							<img
+								class="preview"
+								src="/media/photos/{item.photo.id}/preview"
+								alt=""
+								onerror={hide}
+							/>
+						{/if}
+					</span>
+				{/key}
+			{:else}
+				<span class="note" style:border-color={colourOf(people, item.note.personId)}>
+					{item.note.body}
+					<span class="author">{nameOf(item.note.personId)}</span>
 				</span>
-			{/key}
-		{:else}
-			<span class="note" style:border-color={colourOf(people, item.note.personId)}>
-				{item.note.body}
-				<span class="author">{nameOf(item.note.personId)}</span>
+			{/if}
+		</button>
+		<p class="caption">
+			<span class="when">
+				{formatTime(item.time)}
+				{#if pictured.length}· {pictured.join(', ')}{/if}
 			</span>
-		{/if}
-		<span class="caption">
-			{formatTime(item.time)}
-			{#if pictured.length}· {pictured.join(', ')}{/if}
-		</span>
-	</button>
+			{#if item.kind === 'photo'}
+				<button
+					class="id"
+					aria-label="Copy photo ID {item.photo.id.slice(0, 8)}"
+					onclick={() => copy(item.photo.id)}
+				>
+					<span aria-live="polite">
+						{#if copied?.id === item.photo.id}
+							{copied.ok ? 'copied' : 'copy failed'}
+						{:else}
+							{item.photo.id.slice(0, 8)}
+						{/if}
+					</span>
+				</button>
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- it's Immich's page -->
+				<a href="{immichUrl}/photos/{item.photo.id}" target="_blank" rel="noreferrer">
+					Open in Immich
+				</a>
+			{/if}
+		</p>
+	</div>
 {/if}
 
 <style>
 	.current {
 		display: flex;
 		flex-direction: column;
-		width: 100%;
+		box-sizing: border-box;
 		height: 100%;
 		padding: 8px;
 		overflow: hidden;
-		border: 0;
 		background: #000;
 		color: #ccc;
+	}
+
+	.open {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		padding: 0;
+		border: 0;
+		background: none;
 		cursor: zoom-in;
 	}
 
@@ -93,7 +145,6 @@
 		position: relative;
 		display: block;
 		flex: 1;
-		min-height: 0;
 	}
 
 	.frame img {
@@ -127,11 +178,34 @@
 	}
 
 	.caption {
-		display: block;
-		margin-top: 6px;
+		display: flex;
+		flex: none;
+		gap: 10px;
+		align-items: baseline;
+		margin: 6px 0 0;
 		font:
 			12px system-ui,
 			sans-serif;
-		text-align: left;
+	}
+
+	.when {
+		flex: 1;
+	}
+
+	.id {
+		padding: 0;
+		border: 0;
+		background: none;
+		color: #888;
+		font:
+			11px ui-monospace,
+			monospace;
+		white-space: nowrap;
+		cursor: copy;
+	}
+
+	a {
+		color: #8ab4f8;
+		white-space: nowrap;
 	}
 </style>
