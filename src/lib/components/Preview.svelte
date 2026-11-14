@@ -27,7 +27,17 @@
 	{onkeydown}
 >
 	<figure>
-		{#if item.kind === 'photo'}
+		{#if item.kind === 'photo' && item.photo.kind === 'video'}
+			{#key item.photo.id}
+				<!-- svelte-ignore a11y_media_has_caption (home videos don't have captions) -->
+				<video
+					controls
+					autoplay
+					poster="/media/photos/{item.photo.id}/preview"
+					src="/media/photos/{item.photo.id}/video"
+				></video>
+			{/key}
+		{:else if item.kind === 'photo'}
 			<img src="/media/photos/{item.photo.id}/preview" alt="" />
 		{:else}
 			<blockquote style:border-color={colourOf(people, item.note.personId)}>
@@ -69,7 +79,8 @@
 		text-align: center;
 	}
 
-	img {
+	img,
+	video {
 		max-width: 90vw;
 		max-height: 82dvh;
 		border-radius: 4px;

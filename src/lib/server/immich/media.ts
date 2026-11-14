@@ -61,6 +61,68 @@ export async function fetchMedia(
 	return media;
 }
 
+const PASSED_ON = [
+	'content-type',
+	'content-length',
+	'content-range',
+	'accept-ranges',
+	'etag',
+	'last-modified'
+];
+
+// Videos are streamed straight through, bypassing the disk cache, since they
+// can be large and the browser fetches them in ranges as it plays.
+export async function streamMedia(
+	{ url, apiKey }: MediaSource,
+	path: string,
+	range: string | null
+): Promise<Response | undefined> {
+	// The timeout only covers waiting for Immich to start answering. The stream
+	// that follows lasts as long as someone keeps watching.
+	const abort = new AbortController();
+	const timer = setTimeout(() => abort.abort(new DOMException('', 'TimeoutError')), TIMEOUT_MS);
+	let response: Response;
+	try {
+		response = await fetch(`${url.replace(/\/$/, '')}/api${path}`, {
+			headers: {
+				'x-api-key': apiKey,
+				// Decoding a compressed body would leave content-range describing other bytes.
+				'accept-encoding': 'identity',
+				...(range && { range })
+			},
+			redirect: 'error',
+			signal: abort.signal
+		});
+	} catch (error) {
+		throw new ImmichUnavailable(`Couldn't reach Immich for ${path}`, { cause: error });
+	} finally {
+		clearTimeout(timer);
+	}
+	if (response.status === 400 || response.status === 404) return undefined;
+	// 416 means the range asked for was past the end, which the browser handles.
+	if (!response.ok && response.status !== 416) {
+		throw new ImmichUnavailable(`Immich returned ${response.status} for ${path}`);
+	}
+	const type = response.headers.get('content-type') ?? '';
+	if (response.ok && !type.startsWith('video/')) {
+		throw new ImmichUnavailable(`Immich returned ${type} for ${path}`);
+	}
+
+	const headers = new Headers({ 'x-content-type-options': 'nosniff' });
+	if (response.status === 416) {
+		const contentRange = response.headers.get('content-range');
+		if (contentRange) headers.set('content-range', contentRange);
+		await response.body?.cancel();
+		return new Response(null, { status: 416, headers });
+	}
+	headers.set('cache-control', 'private, max-age=86400');
+	for (const name of PASSED_ON) {
+		const value = response.headers.get(name);
+		if (value) headers.set(name, value);
+	}
+	return new Response(response.body, { status: response.status, headers });
+}
+
 // Since the body is renamed into place last, a reader never sees it half
 // written or without its type.
 async function cache(path: string, { body, type }: Media): Promise<void> {

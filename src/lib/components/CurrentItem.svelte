@@ -65,35 +65,53 @@
 
 {#if item}
 	<div class="current">
-		<button
-			class="open"
-			onclick={() => onopen(index)}
-			aria-label="Open {item.kind === 'photo' ? 'photo' : 'note'} from {formatTime(
-				item.time,
-				item.timeZone
-			)}"
-		>
-			{#if item.kind === 'photo'}
-				{#key item.photo.id}
-					<span class="frame">
-						<img src="/media/photos/{item.photo.id}/thumbnail" alt="" onerror={hide} />
-						{#if previewFor === item.photo.id}
-							<img
-								class="preview"
-								src="/media/photos/{item.photo.id}/preview"
-								alt=""
-								onerror={hide}
-							/>
-						{/if}
-					</span>
-				{/key}
-			{:else}
-				<span class="note" style:border-color={colourOf(people, item.note.personId)}>
-					{item.note.body}
-					<span class="author">{nameOf(item.note.personId)}</span>
+		{#if item.kind === 'photo' && item.photo.kind === 'video'}
+			<!-- The video's own controls take the place of opening it full screen. -->
+			{#key item.photo.id}
+				<span class="frame">
+					<img src="/media/photos/{item.photo.id}/thumbnail" alt="" onerror={hide} />
+					{#if previewFor === item.photo.id}
+						<!-- svelte-ignore a11y_media_has_caption (home videos don't have captions) -->
+						<video
+							controls
+							preload="metadata"
+							poster="/media/photos/{item.photo.id}/preview"
+							src="/media/photos/{item.photo.id}/video"
+						></video>
+					{/if}
 				</span>
-			{/if}
-		</button>
+			{/key}
+		{:else}
+			<button
+				class="open"
+				onclick={() => onopen(index)}
+				aria-label="Open {item.kind === 'photo' ? 'photo' : 'note'} from {formatTime(
+					item.time,
+					item.timeZone
+				)}"
+			>
+				{#if item.kind === 'photo'}
+					{#key item.photo.id}
+						<span class="frame">
+							<img src="/media/photos/{item.photo.id}/thumbnail" alt="" onerror={hide} />
+							{#if previewFor === item.photo.id}
+								<img
+									class="preview"
+									src="/media/photos/{item.photo.id}/preview"
+									alt=""
+									onerror={hide}
+								/>
+							{/if}
+						</span>
+					{/key}
+				{:else}
+					<span class="note" style:border-color={colourOf(people, item.note.personId)}>
+						{item.note.body}
+						<span class="author">{nameOf(item.note.personId)}</span>
+					</span>
+				{/if}
+			</button>
+		{/if}
 		<p class="caption">
 			<span class="when">
 				{formatTime(item.time, item.timeZone)}
@@ -150,7 +168,8 @@
 		flex: 1;
 	}
 
-	.frame img {
+	.frame img,
+	.frame video {
 		position: absolute;
 		inset: 0;
 		width: 100%;
