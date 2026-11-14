@@ -8,7 +8,7 @@
 	import { colourOf, currentIndex, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import { distanceKm } from '#lib/geo.ts';
-	import { framingBox, groupPositionAt, personPositionAt, segments } from '#lib/track.ts';
+	import { framingBox, groupPositionAt, ownPositionAt, segments, together } from '#lib/track.ts';
 	import type { TripData } from '#lib/trip.ts';
 
 	let { data, items, moment }: { data: TripData; items: Item[]; moment: Moment } = $props();
@@ -261,30 +261,37 @@
 		return map?.hasImage(`face-${personId}`) ? `face-${personId}` : '';
 	}
 
-	// The group as one pin of side-by-side faces, with anyone whose own fix puts
-	// them elsewhere shown apart.
+	const ownFixes = $derived(
+		new Map(
+			travellers.map((person) => [
+				person.id,
+				data.fixes.filter((fix) => fix.personId === person.id)
+			])
+		)
+	);
+
+	// Each person where their own fixes put them, with anyone close together
+	// sharing a pin of side-by-side faces. Someone without a recent fix of their
+	// own is assumed to be with the group.
 	function nowPins(time: number) {
 		const group = groupPositionAt(data.fixes, time);
 		if (!group) return { pins: [], group };
 		const placed = travellers.map((person) => ({
-			person,
-			...personPositionAt(data.fixes, person.id, time, group)
+			key: person.id,
+			position: ownPositionAt(ownFixes.get(person.id) ?? [], time) ?? group
 		}));
-		const together = placed.filter((entry) => !entry.apart);
-		const pins = placed.map((entry) => {
-			const index = together.indexOf(entry);
-			const offset = index === -1 ? 0 : (index - (together.length - 1) / 2) * FACE_SPACING_PX;
-			return {
-				key: entry.person.id,
-				position: entry.position,
+		const pins = together(placed).flatMap(({ keys, position }) =>
+			keys.map((id, index) => ({
+				key: id,
+				position,
 				properties: {
-					face: faceOf(entry.person.id),
-					offset: [offset, 0],
-					colour: colourOf(data.people, entry.person.id),
+					face: faceOf(id),
+					offset: [(index - (keys.length - 1) / 2) * FACE_SPACING_PX, 0],
+					colour: colourOf(data.people, id),
 					radius: 8
 				}
-			};
-		});
+			}))
+		);
 		return { pins, group };
 	}
 

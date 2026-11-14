@@ -3,7 +3,8 @@ import {
 	boundsAround,
 	framingBox,
 	groupPositionAt,
-	personPositionAt,
+	ownPositionAt,
+	together,
 	segments,
 	withoutSpikes
 } from './track.ts';
@@ -38,20 +39,40 @@ describe('groupPositionAt', () => {
 	});
 });
 
-describe('personPositionAt', () => {
-	const group: [number, number] = [-0.12, 51.5];
-
-	it('shows someone apart only when their own recent fix is far from the group', () => {
-		const fixes = [fix(0, -1.55, 53.8, 2), fix(0, -0.12, 51.5, 1)];
-		expect(personPositionAt(fixes, 2, 1 * hour, group)).toEqual({
-			position: [-1.55, 53.8],
-			apart: true
-		});
-		expect(personPositionAt(fixes, 1, 1 * hour, group).apart).toBe(false);
+describe('ownPositionAt', () => {
+	it('follows only their own fixes', () => {
+		const own = [fix(0, -1.0, 51.6, 2), fix(2, -1.2, 51.8, 2)];
+		expect(ownPositionAt(own, 1 * hour)).toEqual([-1.1, 51.7]);
 	});
 
-	it('keeps someone with the group when their own fix is old', () => {
-		expect(personPositionAt([fix(0, -1.55, 53.8, 2)], 2, 5 * hour, group).apart).toBe(false);
+	it("doesn't place someone whose fixes are hours away", () => {
+		expect(ownPositionAt([fix(0, -1.55, 53.8, 2)], 7 * hour)).toBeUndefined();
+		expect(ownPositionAt([], 0)).toBeUndefined();
+	});
+});
+
+describe('together', () => {
+	it('shares a pin between people close together, and not with someone far off', () => {
+		expect(
+			together([
+				{ key: 'bo', position: [-0.11, 51.52] },
+				{ key: 'remy', position: [-1.26, 51.75] },
+				{ key: 'tess', position: [-0.13, 51.5] }
+			])
+		).toEqual([
+			{ keys: ['bo', 'tess'], position: [expect.closeTo(-0.12), expect.closeTo(51.51)] },
+			{ keys: ['remy'], position: [-1.26, 51.75] }
+		]);
+	});
+
+	it("doesn't let a chain of people stretch one pin", () => {
+		// Each about 20 km apart along a line, so the ends are 40 km apart.
+		const groups = together([
+			{ key: 'a', position: [0, 51.5] },
+			{ key: 'b', position: [0.29, 51.5] },
+			{ key: 'c', position: [0.58, 51.5] }
+		]);
+		expect(groups.map(({ keys }) => keys)).toEqual([['a', 'b'], ['c']]);
 	});
 });
 

@@ -8,8 +8,8 @@ const DETOUR_KM = 1; // a point this much out of the way, there and back, isn't 
 const MIN_HOURS = 5 / 60; // fixes minutes apart are judged as if five minutes apart
 const JOIN_GAP_MS = 1 * HOUR_MS; // further apart than this, don't draw a line
 const LEG_GAP_MS = 6 * HOUR_MS; // further apart than this, a new leg of the trip starts
-const OWN_FIX_MS = 3 * HOUR_MS; // how recent someone's own fix must be to count
-const APART_KM = 30; // how far from the group that fix must be to show them apart
+const OWN_FIX_MS = 6 * HOUR_MS; // how close in time someone's own fix must be to place them
+const APART_KM = 30; // people closer together than this share a pin
 const NEAR_MS = 2 * HOUR_MS; // either side of the moment, for framing the map
 const DAY_MS = 12 * HOUR_MS; // and the wider window whose box pulls the frame out
 const DAY_PULL = 1 / 3; // by this share of the way
@@ -133,25 +133,43 @@ function firstAtOrAfter(fixes: Fix[], time: number): number {
 	return low;
 }
 
-// Someone is shown apart from the group only when their own fix, close in time,
-// puts them well away from it.
-export function personPositionAt(
-	fixes: Fix[],
-	personId: number,
-	time: number,
-	group: Position
-): { position: Position; apart: boolean } {
-	let nearest: Fix | undefined;
-	for (const fix of fixes) {
-		if (fix.personId !== personId || Math.abs(fix.time - time) > OWN_FIX_MS) continue;
-		if (!nearest || Math.abs(fix.time - time) < Math.abs(nearest.time - time)) nearest = fix;
+// Where someone was, from their own fixes alone, when one is close enough in
+// time to tell. Mixing in other people's fixes would drag them towards
+// whoever had split off from them.
+export function ownPositionAt(own: Fix[], time: number): Position | undefined {
+	if (own.length === 0) return undefined;
+	const after = firstAtOrAfter(own, time);
+	const near = [own[after - 1], own[after]].filter((fix) => fix !== undefined);
+	if (near.every((fix) => Math.abs(fix.time - time) > OWN_FIX_MS)) return undefined;
+	return groupPositionAt(own, time);
+}
+
+// Groups people whose positions are close enough to share a pin, each group at
+// the middle of its members. Someone only joins a group if they're close to
+// everyone in it, so that a chain of people doesn't stretch one pin across
+// a region.
+export function together<K>(
+	people: { key: K; position: Position }[]
+): { keys: K[]; position: Position }[] {
+	const groups: { keys: K[]; positions: Position[]; position: Position }[] = [];
+	for (const { key, position } of people) {
+		const near = groups.find((group) =>
+			group.positions.every(
+				(member) => distanceKm(toLatLng(member), toLatLng(position)) <= APART_KM
+			)
+		);
+		if (!near) {
+			groups.push({ keys: [key], positions: [position], position });
+			continue;
+		}
+		near.keys.push(key);
+		near.positions.push(position);
+		near.position = [
+			near.positions.reduce((sum, [lng]) => sum + lng, 0) / near.positions.length,
+			near.positions.reduce((sum, [, lat]) => sum + lat, 0) / near.positions.length
+		];
 	}
-	if (nearest) {
-		const own = positionOf(nearest);
-		const away = distanceKm(toLatLng(own), toLatLng(group));
-		if (away > APART_KM) return { position: own, apart: true };
-	}
-	return { position: group, apart: false };
+	return groups.map(({ keys, position }) => ({ keys, position }));
 }
 
 // Runs of fixes close in time and at around walking pace, to draw as lines.
