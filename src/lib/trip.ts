@@ -25,6 +25,8 @@ export interface Note {
 	occurredAt: number;
 	body: string;
 	place: Place | null;
+	timeZone: string; // where we were at the time
+	day: string; // the local date, YYYY-MM-DD
 }
 
 export interface Photo {
@@ -36,6 +38,19 @@ export interface Photo {
 	thumbhash: string | null;
 	place: Place | null;
 	pictured: number[]; // people IDs
+	timeZone: string;
+	day: string;
+}
+
+export interface Day {
+	date: string; // local, YYYY-MM-DD
+	number: number; // counting the first day of the trip as 1
+	places: string[]; // cities, in the order we first took a photo there
+	countries: string[];
+	travelledKm: number; // as the crow flies, from where the day before ended
+	flights: number;
+	photos: number;
+	notes: number;
 }
 
 export interface TripData {
@@ -43,4 +58,5 @@ export interface TripData {
 	fixes: Fix[];
 	notes: Note[];
 	photos: Photo[];
+	days: Day[];
 }

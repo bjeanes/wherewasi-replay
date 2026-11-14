@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Fix, Note, Photo, Place, TripData } from '../trip.ts';
 import { withoutSpikes } from '../track.ts';
+import { itinerary } from './itinerary.ts';
 import { findStale } from './stale.ts';
 
 // Points this coarse, such as tweets with stale locations, could put things in
@@ -25,7 +26,7 @@ export function tripData(db: DatabaseSync): TripData {
 
 	const photoRows = db
 		.prepare(
-			`SELECT id, taken_at, kind, width, height, thumbhash, longitude, latitude
+			`SELECT id, taken_at, kind, width, height, thumbhash, longitude, latitude, city, country
 			 FROM photos ORDER BY taken_at`
 		)
 		.all() as {
@@ -37,6 +38,8 @@ export function tripData(db: DatabaseSync): TripData {
 		thumbhash: string | null;
 		longitude: number | null;
 		latitude: number | null;
+		city: string | null;
+		country: string | null;
 	}[];
 
 	// Every precise location, whoever it came from, with stale ones and spikes
@@ -91,32 +94,45 @@ export function tripData(db: DatabaseSync): TripData {
 		traveller: traveller === 1
 	}));
 
-	const notes = (
-		db
-			.prepare(
-				`SELECT notes.id, notes.person_id, notes.occurred_at, body,
+	const noteRows = db
+		.prepare(
+			`SELECT notes.id, notes.person_id, notes.occurred_at, body,
 				   track_points.id AS point_id, longitude, latitude, accuracy
 				 FROM notes
 				 LEFT JOIN note_locations ON note_id = notes.id
 				 LEFT JOIN track_points ON track_points.id = note_locations.track_point_id
 				 ORDER BY notes.occurred_at`
-			)
-			.all() as {
-			id: number;
-			person_id: number | null;
-			occurred_at: number;
-			body: string;
-			point_id: number | null;
-			longitude: number | null;
-			latitude: number | null;
-			accuracy: number | null;
-		}[]
-	).map((row): Note => ({
+		)
+		.all() as {
+		id: number;
+		person_id: number | null;
+		occurred_at: number;
+		body: string;
+		point_id: number | null;
+		longitude: number | null;
+		latitude: number | null;
+		accuracy: number | null;
+	}[];
+
+	const { days, local } = itinerary(fixes, [
+		...photoRows.map((row) => ({
+			time: row.taken_at,
+			kind: 'photo' as const,
+			city: row.city,
+			country: row.country
+		})),
+		...noteRows.map((row) => ({ time: row.occurred_at, kind: 'note' as const }))
+	]);
+	const localNotes = local.slice(photoRows.length);
+
+	const notes = noteRows.map((row, index): Note => ({
 		id: row.id,
 		personId: row.person_id,
 		occurredAt: row.occurred_at,
 		body: row.body,
-		place: placed.has(`point:${row.point_id}`) ? placeOf(row) : null
+		place: placed.has(`point:${row.point_id}`) ? placeOf(row) : null,
+		timeZone: localNotes[index].timeZone,
+		day: localNotes[index].date
 	}));
 
 	const pictured: Record<string, number[]> = {};
@@ -129,7 +145,7 @@ export function tripData(db: DatabaseSync): TripData {
 		(pictured[photo_id] ??= []).push(person_id);
 	}
 
-	const photos = photoRows.map((row): Photo => ({
+	const photos = photoRows.map((row, index): Photo => ({
 		id: row.id,
 		takenAt: row.taken_at,
 		kind: row.kind,
@@ -137,10 +153,12 @@ export function tripData(db: DatabaseSync): TripData {
 		height: row.height,
 		thumbhash: row.thumbhash,
 		pictured: pictured[row.id] ?? [],
-		place: placed.has(`photo:${row.id}`) ? placeOf({ ...row, accuracy: null }) : null
+		place: placed.has(`photo:${row.id}`) ? placeOf({ ...row, accuracy: null }) : null,
+		timeZone: local[index].timeZone,
+		day: local[index].date
 	}));
 
-	return { people, fixes, notes, photos };
+	return { people, fixes, notes, photos, days };
 }
 
 function placeOf(row: {

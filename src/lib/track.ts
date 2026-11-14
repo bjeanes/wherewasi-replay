@@ -76,8 +76,8 @@ function nearestFixIndex(fixes: Fix[], time: number): number {
 // the nearer one.
 export function groupPositionAt(fixes: Fix[], time: number): Position | undefined {
 	if (fixes.length === 0) return undefined;
-	const after = fixes.findIndex((fix) => fix.time >= time);
-	if (after === -1) return positionOf(fixes[fixes.length - 1]);
+	const after = firstAtOrAfter(fixes, time);
+	if (after === fixes.length) return positionOf(fixes[fixes.length - 1]);
 	if (after === 0) return positionOf(fixes[0]);
 
 	const a = fixes[after - 1];
@@ -88,6 +88,17 @@ export function groupPositionAt(fixes: Fix[], time: number): Position | undefine
 		a.longitude + (b.longitude - a.longitude) * share,
 		a.latitude + (b.latitude - a.latitude) * share
 	];
+}
+
+function firstAtOrAfter(fixes: Fix[], time: number): number {
+	let low = 0;
+	let high = fixes.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (fixes[middle].time < time) low = middle + 1;
+		else high = middle;
+	}
+	return low;
 }
 
 // Someone is shown apart from the group only when their own fix, close in time,
@@ -136,7 +147,7 @@ export function segments(fixes: Fix[]): Position[][] {
 	return runs;
 }
 
-function detour(before: Fix | undefined, fix: Fix, after: Fix | undefined): boolean {
+export function detour(before: Fix | undefined, fix: Fix, after: Fix | undefined): boolean {
 	if (!before || !after) return false;
 	const direct = distanceKm(before, after);
 	return distanceKm(before, fix) + distanceKm(fix, after) > 2 * direct + DETOUR_KM;

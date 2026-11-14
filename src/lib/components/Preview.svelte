@@ -35,7 +35,7 @@
 				<footer>{people.find((person) => person.id === item.note.personId)?.name}</footer>
 			</blockquote>
 		{/if}
-		<figcaption>{formatTime(item.time)}</figcaption>
+		<figcaption>{formatTime(item.time, item.timeZone)}</figcaption>
 	</figure>
 	<button class="step previous" aria-label="Previous" onclick={() => onstep(-1)}>‹</button>
 	<button class="step next" aria-label="Next" onclick={() => onstep(1)}>›</button>

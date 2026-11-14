@@ -1,20 +1,26 @@
 <script lang="ts">
 	import { thumbHashToDataURL } from 'thumbhash';
-	import { colourOf, currentIndex, dayOf, formatTime, keyOf, type Item } from '#lib/explore.ts';
+	import { colourOf, currentIndex, formatDay, formatTime, keyOf, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
-	import type { Person } from '#lib/trip.ts';
+	import type { Day, Person } from '#lib/trip.ts';
 
 	let {
 		items,
 		people,
+		days,
 		moment,
 		onopen
-	}: { items: Item[]; people: Person[]; moment: Moment; onopen: (index: number) => void } =
-		$props();
+	}: {
+		items: Item[];
+		people: Person[];
+		days: Day[];
+		moment: Moment;
+		onopen: (index: number) => void;
+	} = $props();
 
 	const TARGET_TILE = 150;
 	const GAP = 4;
-	const HEADER = 44;
+	const HEADER = 96;
 	const GAP_ROW = 30;
 	const GAP_MS = 60 * 60 * 1000; // a pause this long within a day gets its own row
 	const OVERSCAN = 600;
@@ -46,8 +52,8 @@
 		let current: Extract<Row, { kind: 'items' }> | undefined;
 
 		items.forEach((item, index) => {
-			if (dayOf(item.time) !== day) {
-				day = dayOf(item.time);
+			if (item.day !== day) {
+				day = item.day;
 				rows.push({ kind: 'header', top, height: HEADER, first: index });
 				top += HEADER;
 				current = undefined;
@@ -131,6 +137,25 @@
 		following ||= scroller.scrollTop !== before;
 	});
 
+	const dayByDate = $derived(new Map(days.map((day) => [day.date, day])));
+	const lastDay = $derived(days.at(-1)?.number ?? 0);
+
+	function plural(count: number, noun: string): string {
+		return `${count} ${noun}${count === 1 ? '' : 's'}`;
+	}
+
+	function summaryOf(day: Day): string {
+		return [
+			day.places.join(' → '),
+			day.travelledKm >= 10 && `${Math.round(day.travelledKm)} km`,
+			day.flights > 0 && plural(day.flights, 'flight'),
+			day.photos > 0 && plural(day.photos, 'photo'),
+			day.notes > 0 && plural(day.notes, 'note')
+		]
+			.filter(Boolean)
+			.join(' · ');
+	}
+
 	const placeholders: Record<string, string> = {};
 	function placeholder(thumbhash: string | null): string | undefined {
 		if (!thumbhash) return undefined;
@@ -151,7 +176,15 @@
 	<div class="canvas" style:height="{layout.total + height - readingLine}px">
 		{#each visible as row (`${row.kind}-${row.first}`)}
 			{#if row.kind === 'header'}
-				<h2 class="day" style:top="{row.top}px">{formatTime(items[row.first].time, 'day')}</h2>
+				{@const date = items[row.first].day}
+				{@const day = dayByDate.get(date)}
+				<hgroup class="day" style:top="{row.top}px">
+					{#if day}<p class="number">Day {day.number} of {lastDay}</p>{/if}
+					<h2>{formatDay(date)}</h2>
+					{#if day}
+						<p class="summary" title={day.countries.join(', ')}>{summaryOf(day)}</p>
+					{/if}
+				</hgroup>
 			{:else if row.kind === 'gap'}
 				<p class="gap" style:top="{row.top}px">
 					{row.hours}
@@ -166,7 +199,8 @@
 								<button
 									class="tile photo"
 									aria-label="{item.photo.kind === 'video' ? 'Video' : 'Photo'}, {formatTime(
-										item.time
+										item.time,
+										item.timeZone
 									)}"
 									style:background-image={placeholder(item.photo.thumbhash) &&
 										`url(${placeholder(item.photo.thumbhash)})`}
@@ -216,12 +250,41 @@
 		position: absolute;
 		left: 0;
 		right: 0;
-		margin: 0;
-		padding: 14px 8px 6px;
-		color: #ddd;
+		box-sizing: border-box;
+		height: 88px;
+		margin: 8px 0 0;
+		padding: 12px 10px 0;
+		border-top: 1px solid #333;
+		background: #1a1a1a;
+	}
+
+	.day h2 {
+		margin: 2px 0 0;
+		color: #fff;
 		font:
-			600 14px/1 system-ui,
+			700 20px/1.2 system-ui,
 			sans-serif;
+	}
+
+	.day .number {
+		margin: 0;
+		color: #f2a541;
+		font:
+			600 12px/1.2 system-ui,
+			sans-serif;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+
+	.day .summary {
+		margin: 6px 0 0;
+		overflow: hidden;
+		color: #bbb;
+		font:
+			14px/1.3 system-ui,
+			sans-serif;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 
 	.gap {

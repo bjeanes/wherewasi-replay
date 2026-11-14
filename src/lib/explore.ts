@@ -1,12 +1,25 @@
 import type { Note, Person, Photo } from './trip.ts';
 
-export type Item =
-	{ kind: 'photo'; time: number; photo: Photo } | { kind: 'note'; time: number; note: Note };
+export type Item = { time: number; timeZone: string; day: string } & (
+	{ kind: 'photo'; photo: Photo } | { kind: 'note'; note: Note }
+);
 
 export function itemsOf(photos: Photo[], notes: Note[]): Item[] {
 	return [
-		...photos.map((photo): Item => ({ kind: 'photo', time: photo.takenAt, photo })),
-		...notes.map((note): Item => ({ kind: 'note', time: note.occurredAt, note }))
+		...photos.map((photo): Item => ({
+			kind: 'photo',
+			time: photo.takenAt,
+			timeZone: photo.timeZone,
+			day: photo.day,
+			photo
+		})),
+		...notes.map((note): Item => ({
+			kind: 'note',
+			time: note.occurredAt,
+			timeZone: note.timeZone,
+			day: note.day,
+			note
+		}))
 	].sort((a, b) => a.time - b.time);
 }
 
@@ -48,14 +61,18 @@ export function colourOf(people: Person[], personId: number | null): string {
 	return index === -1 ? '#666' : COLOURS[index % COLOURS.length];
 }
 
-export function dayOf(time: number): string {
-	return new Date(time).toISOString().slice(0, 10);
+export function formatTime(time: number, timeZone = 'UTC'): string {
+	return new Date(time).toLocaleString('en-AU', {
+		timeZone,
+		dateStyle: 'medium',
+		timeStyle: 'short'
+	});
 }
 
-export function formatTime(time: number, style: 'day' | 'full' = 'full'): string {
-	return new Date(time).toLocaleString('en-AU', {
+// A local date, YYYY-MM-DD, written out in full.
+export function formatDay(day: string): string {
+	return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-AU', {
 		timeZone: 'UTC',
-		dateStyle: style === 'day' ? 'full' : 'medium',
-		timeStyle: style === 'day' ? undefined : 'short'
+		dateStyle: 'full'
 	});
 }

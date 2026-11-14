@@ -68,7 +68,10 @@
 		<button
 			class="open"
 			onclick={() => onopen(index)}
-			aria-label="Open {item.kind === 'photo' ? 'photo' : 'note'} from {formatTime(item.time)}"
+			aria-label="Open {item.kind === 'photo' ? 'photo' : 'note'} from {formatTime(
+				item.time,
+				item.timeZone
+			)}"
 		>
 			{#if item.kind === 'photo'}
 				{#key item.photo.id}
@@ -93,7 +96,7 @@
 		</button>
 		<p class="caption">
 			<span class="when">
-				{formatTime(item.time)}
+				{formatTime(item.time, item.timeZone)}
 				{#if pictured.length}· {pictured.join(', ')}{/if}
 			</span>
 			{#if item.kind === 'photo'}

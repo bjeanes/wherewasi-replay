@@ -31,7 +31,7 @@
 			<CurrentItem {items} people={data.people} {moment} immichUrl={data.immichUrl} onopen={show} />
 		</div>
 		<div class="gallery">
-			<Gallery {items} people={data.people} {moment} onopen={show} />
+			<Gallery {items} people={data.people} days={data.days} {moment} onopen={show} />
 		</div>
 	</section>
 	<section class="map">

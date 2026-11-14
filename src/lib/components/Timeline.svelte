@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { dayOf, formatTime, type Item } from '#lib/explore.ts';
+	import { currentIndex, formatTime, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 
 	let { items, moment }: { items: Item[]; moment: Moment } = $props();
@@ -10,13 +10,16 @@
 	let width = $state(0);
 	let dragging = false;
 
-	const start = $derived(Date.parse(dayOf(items[0]?.time ?? 0)));
-	const end = $derived(Date.parse(dayOf(items.at(-1)?.time ?? 0)) + DAY_MS);
+	// Each day is drawn from midnight UTC on its local date, which is close enough
+	// at this scale.
+	const start = $derived(Date.parse(items[0]?.day ?? '1970-01-01'));
+	const end = $derived(Date.parse(items.at(-1)?.day ?? '1970-01-01') + DAY_MS);
+	const timeZone = $derived(items[currentIndex(items, moment)]?.timeZone);
 
 	const days = $derived.by(() => {
 		const counts: Record<number, number> = {};
 		for (const item of items) {
-			const day = Date.parse(dayOf(item.time));
+			const day = Date.parse(item.day);
 			counts[day] = (counts[day] ?? 0) + 1;
 		}
 		const busiest = Math.max(1, ...Object.values(counts));
@@ -63,7 +66,7 @@
 		aria-valuemin={start}
 		aria-valuemax={end}
 		aria-valuenow={moment.time}
-		aria-valuetext={formatTime(moment.time)}
+		aria-valuetext={formatTime(moment.time, timeZone)}
 		tabindex="0"
 		onpointerdown={(event) => {
 			dragging = true;
@@ -90,7 +93,7 @@
 		{/each}
 		<line class="cursor" x1={x(moment.time)} x2={x(moment.time)} y1="0" y2={HEIGHT} />
 	</svg>
-	<output>{formatTime(moment.time)}</output>
+	<output>{formatTime(moment.time, timeZone)}</output>
 </div>
 
 <style>
