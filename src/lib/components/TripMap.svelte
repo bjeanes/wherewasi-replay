@@ -63,7 +63,10 @@
 				container,
 				style: STYLE,
 				bounds: bounds.isEmpty() ? undefined : bounds,
-				fitBoundsOptions: { padding: 40 }
+				fitBoundsOptions: { padding: 40 },
+				attributionControl: {
+					customAttribution: 'Place names from <a href="https://www.geonames.org/">GeoNames</a>'
+				}
 			});
 			map = created;
 			created.addControl(new maplibregl.NavigationControl(), 'top-right');

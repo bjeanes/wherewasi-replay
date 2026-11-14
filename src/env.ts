@@ -25,7 +25,8 @@ export const variables = defineEnvVars({
 		schema: (value) => value || undefined
 	},
 	MEDIA_CACHE_DIR: {
-		description: 'Where to cache thumbnails fetched from Immich. Unset to not cache.',
+		description:
+			'Where to cache thumbnails from Immich and place names from GeoNames. Unset to not cache.',
 		schema: (value) => value || undefined
 	}
 });

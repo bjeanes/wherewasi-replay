@@ -92,6 +92,25 @@ describe('itinerary', () => {
 		]);
 	});
 
+	it('keeps places we stopped at, and where the day began and ended', () => {
+		const photo = (minutes: number, city: string) => ({
+			time: at('2010-03-23T10:00Z') + minutes * 60_000,
+			kind: 'photo' as const,
+			city
+		});
+		const { days } = itinerary(
+			[fix('2010-03-23T10:00Z', LONDON)],
+			[
+				photo(0, 'London'),
+				photo(60, 'Peterborough'),
+				...[120, 121, 122].map((minutes) => photo(minutes, 'Leeds')),
+				photo(180, 'Preston'),
+				photo(240, 'London')
+			]
+		);
+		expect(days[0].places).toEqual(['London', 'Leeds', 'London']);
+	});
+
 	it('falls back to UTC without any fixes', () => {
 		const { local, days } = itinerary([], [{ time: at('2010-04-06T23:30Z'), kind: 'photo' }]);
 

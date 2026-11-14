@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Fix, Note, Photo, Place, TripData } from '../trip.ts';
-import { withoutSpikes } from '../track.ts';
+import { groupPositionAt, withoutSpikes } from '../track.ts';
 import { itinerary } from './itinerary.ts';
+import { nameOf, towns } from './places.ts';
 import { findStale } from './stale.ts';
 
 // Points this coarse, such as tweets with stale locations, could put things in
@@ -114,15 +115,32 @@ export function tripData(db: DatabaseSync): TripData {
 		accuracy: number | null;
 	}[];
 
+	// Places are named from GeoNames once it has loaded, at the photo or note's
+	// own location or else where the group was. Until then, only Immich's names
+	// for the photos with GPS are known. Either way, a location that was set
+	// aside as stale or a spike doesn't name a place.
+	const known = towns();
+	const countries = new Intl.DisplayNames(['en-AU'], { type: 'region' });
+	const placeAt = (time: number, own: Place | null) => {
+		const position = own ?? toLatLng(groupPositionAt(fixes, time));
+		const town = known && position && nameOf(known, position);
+		return town ? { city: town.name, country: countries.of(town.country) ?? town.country } : {};
+	};
 	const { days, local } = itinerary(fixes, [
-		// Only a photo whose location is on the map names a place, so one that
-		// was set aside as stale or a spike doesn't.
-		...photoRows.map((row) => ({
-			time: row.taken_at,
-			kind: 'photo' as const,
-			...(placed.has(`photo:${row.id}`) && { city: row.city, country: row.country })
-		})),
-		...noteRows.map((row) => ({ time: row.occurred_at, kind: 'note' as const }))
+		...photoRows.map((row) => {
+			const own = placed.has(`photo:${row.id}`) ? placeOf({ ...row, accuracy: null }) : null;
+			return {
+				time: row.taken_at,
+				kind: 'photo' as const,
+				...(known ? placeAt(row.taken_at, own) : own && { city: row.city, country: row.country })
+			};
+		}),
+		...noteRows.map((row) => ({
+			time: row.occurred_at,
+			kind: 'note' as const,
+			...(known &&
+				placeAt(row.occurred_at, placed.has(`point:${row.point_id}`) ? placeOf(row) : null))
+		}))
 	]);
 	const localNotes = local.slice(photoRows.length);
 
@@ -160,6 +178,10 @@ export function tripData(db: DatabaseSync): TripData {
 	}));
 
 	return { people, fixes, notes, photos, days };
+}
+
+function toLatLng(position: [number, number] | undefined): Place | null {
+	return position ? { longitude: position[0], latitude: position[1] } : null;
 }
 
 function placeOf(row: {
