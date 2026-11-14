@@ -1,0 +1,9 @@
+{
+	"name": "Eurotrip 2010",
+	"start": "2010-03-20T00:00:00Z",
+	"end": "2010-06-06T00:00:00Z",
+	"legacy": {
+		"users": { "1": "Alex Example", "3": "Sam Example" },
+		"excludePointIds": [497, 498]
+	}
+}

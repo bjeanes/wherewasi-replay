@@ -17,7 +17,8 @@
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test:unit": "vitest",
-		"test": "npm run test:unit -- --run"
+		"test": "npm run test:unit -- --run",
+		"import:legacy": "node --env-file-if-exists=.env scripts/import-legacy.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
