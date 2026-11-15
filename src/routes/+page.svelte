@@ -66,7 +66,37 @@
 		open = Math.min(items.length - 1, Math.max(0, index));
 		moment.set(items[open].time, 'preview', keyOf(items[open]));
 	}
+
+	const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
+
+	// Steps through the items one at a time, unless something focused, such as
+	// the timeline or a video, uses the arrow keys itself.
+	function onkeydown(event: KeyboardEvent) {
+		const by = STEPS[event.key];
+		if (!by || open !== null || event.defaultPrevented) return;
+		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		if ((event.target as Element).closest('input, textarea, select, video, [contenteditable]')) {
+			return;
+		}
+		const index = nextIndex(by);
+		if (index < 0 || index >= items.length) return;
+		event.preventDefault();
+		// Otherwise Enter on a tile that kept focus would go back to it.
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		moment.set(items[index].time, 'preview', keyOf(items[index]));
+	}
+
+	// Between two items, such as after scrubbing the timeline, the next one in
+	// either direction is the one just past the moment.
+	function nextIndex(by: number): number {
+		const index = currentIndex(items, moment);
+		const current = items[index];
+		if (!current || current.time === moment.time) return index + by;
+		return current.time > moment.time === by > 0 ? index : index + by;
+	}
 </script>
+
+<svelte:window {onkeydown} />
 
 <svelte:head>
 	<title>Where Was I</title>
