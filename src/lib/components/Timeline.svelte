@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { currentIndex, formatTime, type Item } from '#lib/explore.ts';
+	import { currentIndex, formatDay, formatTime, keyOf, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
+	import { stays, type Stay } from '#lib/stays.ts';
+	import type { Day } from '#lib/trip.ts';
 
-	let { items, moment }: { items: Item[]; moment: Moment } = $props();
+	let { items, days: tripDays, moment }: { items: Item[]; days: Day[]; moment: Moment } = $props();
 
 	const DAY_MS = 24 * 60 * 60 * 1000;
 	const HEIGHT = 64;
@@ -32,6 +34,30 @@
 
 	const x = (time: number) => ((time - start) / (end - start)) * width;
 	const dayWidth = $derived(Math.max(1, x(start + DAY_MS) - 1));
+
+	const shown = $derived(
+		tripDays.filter(({ date }) => Date.parse(date) >= start && Date.parse(date) < end)
+	);
+	const countries = $derived(stays(shown, 'country'));
+	// Every day's number when there's room, otherwise every 2nd, 5th or 10th.
+	const NUMBER_PX = 22;
+	const numberEvery = $derived(
+		[1, 2, 5, 10, 20].find((step) => step * dayWidth >= NUMBER_PX) ?? 20
+	);
+
+	const firstItemIn = (stay: Stay) =>
+		items.find(({ day }) => day >= stay.first.date && day <= stay.last.date);
+	const current = $derived(items[currentIndex(items, moment)]?.day);
+
+	const spanOf = (stay: Stay) => ({
+		left: x(Date.parse(stay.first.date)),
+		width: x(Date.parse(stay.last.date) + DAY_MS) - x(Date.parse(stay.first.date))
+	});
+
+	const describe = (stay: Stay) =>
+		stay.first === stay.last
+			? `${stay.name}, day ${stay.first.number}`
+			: `${stay.name}, days ${stay.first.number} to ${stay.last.number}`;
 
 	const HOUR_MS = 60 * 60 * 1000;
 	const STEPS: Record<string, (time: number) => number> = {
@@ -94,6 +120,32 @@
 		<line class="cursor" x1={x(moment.time)} x2={x(moment.time)} y1="0" y2={HEIGHT} />
 	</svg>
 	<output>{formatTime(moment.time, timeZone)}</output>
+	<div class="stays" role="group" aria-label="Countries">
+		{#each width ? countries : [] as stay (stay.first.date)}
+			{@const span = spanOf(stay)}
+			{@const first = firstItemIn(stay)}
+			<button
+				style:left="{span.left}px"
+				style:width="{span.width}px"
+				title="{describe(stay)} ({formatDay(stay.first.date)})"
+				aria-label={describe(stay)}
+				aria-current={current !== undefined &&
+					current >= stay.first.date &&
+					current <= stay.last.date}
+				disabled={!first}
+				onclick={() => first && moment.set(first.time, 'timeline', keyOf(first))}
+			>
+				{stay.name}
+			</button>
+		{/each}
+	</div>
+	<div class="numbers" aria-hidden="true">
+		{#each width ? shown : [] as day (day.date)}
+			{#if (day.number - 1) % numberEvery === 0}
+				<span style:left="{x(Date.parse(day.date)) + dayWidth / 2}px">{day.number}</span>
+			{/if}
+		{/each}
+	</div>
 </div>
 
 <style>
@@ -130,5 +182,60 @@
 		position: absolute;
 		right: 8px;
 		top: 2px;
+	}
+
+	.stays,
+	.numbers {
+		position: relative;
+		height: 18px;
+	}
+
+	.stays button {
+		position: absolute;
+		top: 0;
+		box-sizing: border-box;
+		height: 100%;
+		padding: 0 4px;
+		overflow: hidden;
+		border: 0;
+		border-left: 1px solid #1b1b1b;
+		background: #2a2a2a;
+		color: #ddd;
+		font: inherit;
+		text-align: left;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.stays button:nth-child(even) {
+		background: #333;
+	}
+
+	.stays button[aria-current='true'] {
+		color: #fff;
+		box-shadow: inset 0 2px #f2a541;
+	}
+
+	.stays button:hover:enabled,
+	.stays button:focus-visible {
+		background: #444;
+		color: #fff;
+	}
+
+	.stays button:disabled {
+		color: #666;
+		cursor: default;
+	}
+
+	.numbers {
+		height: 14px;
+		color: #888;
+		font-size: 10px;
+	}
+
+	.numbers span {
+		position: absolute;
+		transform: translateX(-50%);
 	}
 </style>

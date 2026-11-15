@@ -88,7 +88,7 @@
 		<TripMap {data} {items} {moment} />
 	</section>
 	<footer class="timeline">
-		<Timeline {items} {moment} />
+		<Timeline {items} days={data.days} {moment} />
 	</footer>
 </div>
 
@@ -109,7 +109,7 @@
 
 	.explore {
 		display: grid;
-		grid-template: 1fr 64px / minmax(320px, 45%) 1fr;
+		grid-template: 1fr 96px / minmax(320px, 45%) 1fr;
 		height: 100dvh;
 	}
 
