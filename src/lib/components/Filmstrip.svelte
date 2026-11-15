@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { thumbHashToDataURL } from 'thumbhash';
-	import { colourOf, currentIndex, keyOf, type Item } from '#lib/explore.ts';
+	import { colourOf, currentIndex, keyOf, noteOf, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import type { Day, Person } from '#lib/trip.ts';
 
@@ -103,11 +103,16 @@
 				style:left="{padding + index * step}px"
 				style:width="{tile}px"
 				style:height="{tile}px"
-				style:border-color={item.kind === 'note' ? colourOf(people, item.note.personId) : undefined}
+				class:said={item.kind === 'photo' && item.photo.caption}
+				style:border-color={noteOf(item) ? colourOf(people, noteOf(item)!.personId) : undefined}
 				style:background-image={item.kind === 'photo' && placeholder(item.photo.thumbhash)
 					? `url(${placeholder(item.photo.thumbhash)})`
 					: undefined}
-				aria-label={item.kind === 'photo' ? 'Photo' : `Note: ${item.note.body}`}
+				aria-label={item.kind === 'note'
+					? `Note: ${item.note.body}`
+					: item.photo.caption
+						? `Photo: ${item.photo.caption.body}`
+						: 'Photo'}
 				onclick={() => select(index)}
 			>
 				{#if item.kind === 'photo'}
@@ -163,6 +168,10 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+	}
+
+	.tile.said {
+		border-left: 3px solid;
 	}
 
 	.tile.note {
