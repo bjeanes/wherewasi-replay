@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colourOf, currentIndex, nearestIndex, type Item } from './explore.ts';
+import { colourOf, currentIndex, nearestIndex, offsetMs, type Item } from './explore.ts';
 
 describe('nearestIndex', () => {
 	const items = [10, 20, 40].map((time) => ({ time }));
@@ -38,5 +38,15 @@ describe('currentIndex', () => {
 
 	it('falls back to the nearest when nothing was picked', () => {
 		expect(currentIndex(items, { time: 20 })).toBe(1);
+	});
+});
+
+describe('offsetMs', () => {
+	it('is how far ahead of UTC the clocks were, through daylight saving', () => {
+		const HOUR_MS = 60 * 60 * 1000;
+		expect(offsetMs('Europe/Paris', Date.parse('2010-03-27T12:00Z'))).toBe(HOUR_MS);
+		expect(offsetMs('Europe/Paris', Date.parse('2010-03-29T12:00Z'))).toBe(2 * HOUR_MS);
+		expect(offsetMs('Australia/Brisbane', Date.parse('2010-03-20T12:00Z'))).toBe(10 * HOUR_MS);
+		expect(offsetMs('UTC', Date.parse('2010-03-20T12:34:56Z'))).toBe(0);
 	});
 });

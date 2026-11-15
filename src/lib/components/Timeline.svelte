@@ -3,6 +3,7 @@
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import { stays, type Stay } from '#lib/stays.ts';
 	import type { Day } from '#lib/trip.ts';
+	import TimelineZoom from './TimelineZoom.svelte';
 
 	let { items, days: tripDays, moment }: { items: Item[]; days: Day[]; moment: Moment } = $props();
 
@@ -11,6 +12,8 @@
 
 	let width = $state(0);
 	let dragging = false;
+	// Where a mouse is hovering the timeline, zoomed in on above it.
+	let zoom = $state<{ around: number; x: number }>();
 
 	// Each day is drawn from midnight UTC on its local date, which is close enough
 	// at this scale.
@@ -76,14 +79,24 @@
 		moment.set(Math.min(end, Math.max(start, step(moment.time))), 'timeline');
 	}
 
-	function seek(event: PointerEvent) {
+	function timeAt(event: PointerEvent): number {
 		const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
 		const share = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
-		moment.set(start + share * (end - start), 'timeline');
+		return start + share * (end - start);
+	}
+
+	function seek(event: PointerEvent) {
+		moment.set(timeAt(event), 'timeline');
 	}
 </script>
 
-<div class="timeline" bind:clientWidth={width}>
+<!-- svelte-ignore a11y_no_static_element_interactions (only closes the zoomed view, which is for the mouse) -->
+<div class="timeline" bind:clientWidth={width} onpointerleave={() => (zoom = undefined)}>
+	{#if zoom}
+		<div class="zoomed" style:--x="{zoom.x}px">
+			<TimelineZoom {items} days={tripDays} {moment} around={zoom.around} />
+		</div>
+	{/if}
 	<svg
 		{width}
 		height={HEIGHT}
@@ -99,7 +112,10 @@
 			(event.currentTarget as SVGElement).setPointerCapture(event.pointerId);
 			seek(event);
 		}}
-		onpointermove={(event) => dragging && seek(event)}
+		onpointermove={(event) => {
+			if (event.pointerType === 'mouse') zoom = { around: timeAt(event), x: event.offsetX };
+			if (dragging) seek(event);
+		}}
 		onlostpointercapture={() => (dragging = false)}
 		{onkeydown}
 	>
@@ -120,7 +136,7 @@
 		<line class="cursor" x1={x(moment.time)} x2={x(moment.time)} y1="0" y2={HEIGHT} />
 	</svg>
 	<output>{formatTime(moment.time, timeZone)}</output>
-	<div class="stays" role="group" aria-label="Countries">
+	<div class="stays" role="group" aria-label="Countries" onpointerenter={() => (zoom = undefined)}>
 		{#each width ? countries : [] as stay (stay.first.date)}
 			{@const span = spanOf(stay)}
 			{@const first = firstItemIn(stay)}
@@ -139,7 +155,7 @@
 			</button>
 		{/each}
 	</div>
-	<div class="numbers" aria-hidden="true">
+	<div class="numbers" aria-hidden="true" onpointerenter={() => (zoom = undefined)}>
 		{#each width ? shown : [] as day (day.date)}
 			{#if (day.number - 1) % numberEvery === 0}
 				<span style:left="{x(Date.parse(day.date)) + dayWidth / 2}px">{day.number}</span>
@@ -176,6 +192,15 @@
 	.cursor {
 		stroke: #fff;
 		stroke-width: 2;
+	}
+
+	.zoomed {
+		--width: min(880px, calc(100% - 16px));
+		position: absolute;
+		bottom: 100%;
+		left: clamp(8px, calc(var(--x) - var(--width) / 2), calc(100% - 8px - var(--width)));
+		z-index: 10;
+		width: var(--width);
 	}
 
 	output {

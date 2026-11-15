@@ -76,3 +76,31 @@ export function formatDay(day: string): string {
 		dateStyle: 'full'
 	});
 }
+
+const offsetFormats = new Map<string, Intl.DateTimeFormat>();
+// How far ahead of UTC the clocks were.
+export function offsetMs(timeZone: string, time: number): number {
+	let format = offsetFormats.get(timeZone);
+	if (!format) {
+		format = new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			hourCycle: 'h23',
+			year: 'numeric',
+			month: 'numeric',
+			day: 'numeric',
+			hour: 'numeric',
+			minute: 'numeric'
+		});
+		offsetFormats.set(timeZone, format);
+	}
+	const part = (type: string) =>
+		Number(format.formatToParts(time).find((each) => each.type === type)?.value);
+	const local = Date.UTC(
+		part('year'),
+		part('month') - 1,
+		part('day'),
+		part('hour'),
+		part('minute')
+	);
+	return local - Math.floor(time / 60_000) * 60_000;
+}
