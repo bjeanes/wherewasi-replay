@@ -46,7 +46,9 @@ export interface Day {
 	date: string; // local, YYYY-MM-DD
 	number: number; // counting the first day of the trip as 1
 	places: string[]; // cities, in the order we first took a photo there
+	city: string | null; // where we took the most photos and notes
 	countries: string[];
+	country: string | null; // the city's
 	travelledKm: number; // as the crow flies, from where the day before ended
 	flights: number;
 	photos: number;

@@ -52,7 +52,9 @@ export function itinerary(fixes: Fix[], events: Event[]): { days: Day[]; local: 
 				date,
 				number: 0,
 				places: [],
+				city: null,
 				countries: [],
+				country: null,
 				travelledKm: 0,
 				flights: 0,
 				photos: 0,
@@ -63,29 +65,48 @@ export function itinerary(fixes: Fix[], events: Event[]): { days: Day[]; local: 
 		return day;
 	};
 
-	const visits = new Map<string, { counts: Map<string, number>; last: string }>();
+	interface Visits {
+		cities: Map<string, number>;
+		last?: string;
+		countryOf: Map<string, string>;
+		countries: Map<string, number>;
+	}
+	const visits = new Map<string, Visits>();
 	for (const moment of moments) {
 		if (moment.kind !== 'event') continue;
 		const event = events[moment.index];
 		const day = dayOf(local[moment.index].date);
 		if (event.kind === 'photo') day.photos++;
 		else day.notes++;
+		const visit: Visits = visits.get(day.date) ?? {
+			cities: new Map(),
+			countryOf: new Map(),
+			countries: new Map()
+		};
+		visits.set(day.date, visit);
 		if (event.city) {
-			const visit = visits.get(day.date) ?? { counts: new Map(), last: event.city };
-			visit.counts.set(event.city, (visit.counts.get(event.city) ?? 0) + 1);
+			visit.cities.set(event.city, (visit.cities.get(event.city) ?? 0) + 1);
 			visit.last = event.city;
-			visits.set(day.date, visit);
+			if (event.country) visit.countryOf.set(event.city, event.country);
 		}
-		if (event.country && !day.countries.includes(event.country)) day.countries.push(event.country);
+		if (event.country) {
+			if (!day.countries.includes(event.country)) day.countries.push(event.country);
+			visit.countries.set(event.country, (visit.countries.get(event.country) ?? 0) + 1);
+		}
 	}
-	// Each day's places, in the order we got to them, keeping where the day began
-	// and ended even if we didn't stop long.
-	for (const [date, { counts, last }] of visits) {
-		const places = [...counts.keys()];
-		const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+	for (const [date, { cities, last, countryOf, countries }] of visits) {
+		const day = dayOf(date);
+		// Each day's places, in the order we got to them, keeping where the day
+		// began and ended even if we didn't stop long.
+		const total = [...cities.values()].reduce((sum, count) => sum + count, 0);
 		const enough = Math.max(MIN_ITEMS_AT_A_PLACE, total * MIN_SHARE_AT_A_PLACE);
-		const kept = places.filter((place, index) => index === 0 || counts.get(place)! >= enough);
-		dayOf(date).places = kept.at(-1) === last ? kept : [...kept, last];
+		const kept = [...cities.keys()].filter(
+			(place, index) => index === 0 || cities.get(place)! >= enough
+		);
+		day.places = !last || kept.at(-1) === last ? kept : [...kept, last];
+		day.city = most(cities);
+		// The city's country, even on a day spread across several towns in another.
+		day.country = (day.city && countryOf.get(day.city)) ?? most(countries);
 	}
 
 	// Fixes that are a detour from both neighbours are dropped first. That
@@ -126,6 +147,13 @@ export function itinerary(fixes: Fix[], events: Event[]): { days: Day[]; local: 
 		day.number = Math.round((Date.parse(day.date) - first) / 86_400_000) + 1;
 	}
 	return { days: sorted, local };
+}
+
+// On a tie, the place we got to first.
+function most(counts: Map<string, number>): string | null {
+	let best: string | null = null;
+	for (const [name, count] of counts) if (best === null || count > counts.get(best)!) best = name;
+	return best;
 }
 
 export function zoneAt(fixes: Fix[], time: number): string {

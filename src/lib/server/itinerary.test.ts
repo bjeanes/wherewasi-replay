@@ -63,7 +63,9 @@ describe('itinerary', () => {
 				date: '2010-03-20',
 				number: 1,
 				places: [],
+				city: null,
 				countries: [],
+				country: null,
 				travelledKm: 0,
 				flights: 0,
 				photos: 0,
@@ -73,7 +75,9 @@ describe('itinerary', () => {
 				date: '2010-03-21',
 				number: 2,
 				places: [],
+				city: null,
 				countries: [],
+				country: null,
 				travelledKm: expect.closeTo(16_500, -3),
 				flights: 1,
 				photos: 0,
@@ -83,7 +87,9 @@ describe('itinerary', () => {
 				date: '2010-03-23',
 				number: 4,
 				places: ['London', 'Paris'],
+				city: 'Paris',
 				countries: ['United Kingdom', 'France'],
+				country: 'France',
 				travelledKm: expect.closeTo(343, 0),
 				flights: 0,
 				photos: 4,
@@ -109,6 +115,49 @@ describe('itinerary', () => {
 			]
 		);
 		expect(days[0].places).toEqual(['London', 'Leeds', 'London']);
+		expect(days[0].city).toBe('Leeds');
+	});
+
+	it("names the day's country after its city, even with more photos elsewhere", () => {
+		const photo = (minutes: number, city: string, country: string) => ({
+			time: at('2010-04-06T08:00Z') + minutes * 60_000,
+			kind: 'photo' as const,
+			city,
+			country
+		});
+		const { days } = itinerary(
+			[fix('2010-04-06T08:00Z', LONDON)],
+			[
+				...[0, 1, 2].map((minutes) => photo(minutes, 'London', 'United Kingdom')),
+				photo(300, 'Calais', 'France'),
+				photo(360, 'Amiens', 'France'),
+				photo(420, 'Paris', 'France')
+			]
+		);
+		expect(days[0]).toMatchObject({ city: 'London', country: 'United Kingdom' });
+	});
+
+	it('names the place we got to first when two are as busy, and a country without a city', () => {
+		const photo = (iso: string, city: string | null, country: string) => ({
+			time: at(iso),
+			kind: 'photo' as const,
+			city,
+			country
+		});
+		const { days } = itinerary(
+			[fix('2010-04-06T08:00Z', LONDON)],
+			[
+				photo('2010-04-06T09:00Z', 'Newport', 'United Kingdom'),
+				photo('2010-04-06T10:00Z', 'Cardiff', 'United Kingdom'),
+				photo('2010-04-07T09:00Z', null, 'France'),
+				photo('2010-04-08T09:00Z', 'Newport', 'United States')
+			]
+		);
+		expect(days.map(({ city, country }) => [city, country])).toEqual([
+			['Newport', 'United Kingdom'],
+			[null, 'France'],
+			['Newport', 'United States']
+		]);
 	});
 
 	it('falls back to UTC without any fixes', () => {
