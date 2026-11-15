@@ -361,14 +361,15 @@ function syncPhotos(
 	const upsert = db.prepare(
 		`INSERT INTO photos
 		   (id, taken_at, time_zone, latitude, longitude, kind, duration_ms, width, height, thumbhash,
-		    city, state, country)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		    city, state, country, file_name)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (id) DO UPDATE SET
 		   taken_at = excluded.taken_at, time_zone = excluded.time_zone,
 		   latitude = excluded.latitude, longitude = excluded.longitude,
 		   kind = excluded.kind, duration_ms = excluded.duration_ms,
 		   width = excluded.width, height = excluded.height, thumbhash = excluded.thumbhash,
-		   city = excluded.city, state = excluded.state, country = excluded.country`
+		   city = excluded.city, state = excluded.state, country = excluded.country,
+		   file_name = excluded.file_name`
 	);
 	// Keeps the faces of anyone who has vanished from Immich but is unresolved.
 	const vanished = JSON.stringify(
@@ -412,7 +413,8 @@ function syncPhotos(
 			photo.thumbhash,
 			exif?.city ?? null,
 			exif?.state ?? null,
-			exif?.country ?? null
+			exif?.country ?? null,
+			photo.originalFileName
 		);
 		clearPictured.run(photo.id, vanished);
 		for (const person of photo.people ?? []) addPictured.run(photo.id, person.id);

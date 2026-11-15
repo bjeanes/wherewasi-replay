@@ -374,6 +374,33 @@ describe('syncImmich', () => {
 		expect(pictured(db)).toEqual([]);
 	});
 
+	it('keeps the name each photo was uploaded with', () => {
+		const db = openDatabase(':memory:');
+		syncImmich(db, {
+			people: [],
+			assets: [asset('p1', { originalFileName: 'wherewasi-529.jpg' })]
+		});
+
+		expect(db.prepare('SELECT id, file_name FROM photos').all()).toEqual([
+			{ id: 'p1', file_name: 'wherewasi-529.jpg' }
+		]);
+	});
+
+	it('fills in the name of a photo synced before names were kept', () => {
+		const db = openDatabase(':memory:');
+		syncImmich(db, { people: [], assets: [asset('p1')] });
+		db.exec('UPDATE photos SET file_name = NULL');
+
+		syncImmich(db, {
+			people: [],
+			assets: [asset('p1', { originalFileName: 'wherewasi-529.jpg' })]
+		});
+
+		expect(db.prepare('SELECT file_name FROM photos').get()).toEqual({
+			file_name: 'wherewasi-529.jpg'
+		});
+	});
+
 	it('corrects the times of photos from a camera with a wrong clock and no timezone', () => {
 		const db = openDatabase(':memory:');
 		const lx3 = (id: string, timeZone: string | null) =>

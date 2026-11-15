@@ -77,5 +77,8 @@ export const migrations: string[] = [
 	ALTER TABLE photos ADD COLUMN city TEXT;
 	ALTER TABLE photos ADD COLUMN state TEXT;
 	ALTER TABLE photos ADD COLUMN country TEXT;
+	`,
+	`
+	ALTER TABLE photos ADD COLUMN file_name TEXT; -- as uploaded to Immich
 	`
 ];
