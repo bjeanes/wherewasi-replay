@@ -27,6 +27,9 @@
 	const PICK_RADIUS_PX = 12;
 	const FACE_SPACING_PX = 26;
 	const SELECTED_WITHIN_MS = 2 * 60 * 60 * 1000;
+	const NOTES_WITHIN_MS = 60 * 60 * 1000; // either side of the moment, for speech bubbles
+	const BUBBLE_ABOVE_PX = 18; // clear of a face pin
+	const BUBBLE_MAX_PX = 220;
 	const GLIDE_MS = 500;
 	// Closer together in time than this, pins glide through the moments in
 	// between, following the track, rather than straight to where they end up.
@@ -211,6 +214,7 @@
 					}
 				});
 
+				created.on('move', () => view++);
 				ready = true;
 			});
 
@@ -281,6 +285,85 @@
 
 	// Travellers the map can't place at the moment, listed as somewhere.
 	let unplaced = $state<number[]>([]);
+
+	interface Bubble {
+		key: string;
+		time: number;
+		body: string;
+		author: string;
+		colour: string;
+		position: Position;
+		current: boolean;
+		fade: number; // 0 at the moment, 1 at the edge of the window
+	}
+
+	// Bumped whenever the map moves, so that bubbles follow their places.
+	let view = $state(0);
+
+	// Notes written around the moment, each where it was written: its own
+	// location, or else where its author or the group was at the time. Only
+	// each author's closest note to the moment is shown.
+	const bubbles = $derived.by((): Bubble[] => {
+		const time = moment.time;
+		const closest: Record<string, Item & { kind: 'note' }> = {};
+		for (const item of items) {
+			if (item.kind !== 'note' || Math.abs(item.time - time) > NOTES_WITHIN_MS) continue;
+			const author = String(item.note.personId);
+			const best = closest[author];
+			if (!best || Math.abs(item.time - time) < Math.abs(best.time - time)) closest[author] = item;
+		}
+		return Object.values(closest).flatMap(({ time: written, note }) => {
+			const position: Position | undefined = note.place
+				? [note.place.longitude, note.place.latitude]
+				: (note.personId !== null && ownPositionAt(sighted.get(note.personId) ?? [], written)) ||
+					groupPositionAt(data.fixes, written);
+			if (!position) return [];
+			const key = `note:${note.id}`;
+			return [
+				{
+					key,
+					time: written,
+					body: note.body,
+					author: data.people.find((person) => person.id === note.personId)?.name ?? 'Someone',
+					colour: colourOf(data.people, note.personId),
+					position,
+					current: moment.item === key,
+					fade: Math.abs(written - time) / NOTES_WITHIN_MS
+				}
+			];
+		});
+	});
+
+	// Roughly how much room a bubble's text takes, to keep bubbles apart.
+	function bubbleSize(body: string): { width: number; height: number } {
+		const width = Math.min(BUBBLE_MAX_PX, body.length * 7 + 24);
+		const lines = Math.min(4, Math.ceil((body.length * 7) / (BUBBLE_MAX_PX - 24)));
+		return { width, height: 14 + lines * 18 };
+	}
+
+	// Where each bubble goes on screen, its bottom centre just above its place.
+	// One that would cover an earlier one moves above it.
+	const placedBubbles = $derived.by(() => {
+		void view;
+		if (!map || !ready) return [];
+		const placed: (Bubble & { x: number; y: number; width: number; height: number })[] = [];
+		for (const bubble of [...bubbles].sort((a, b) => a.time - b.time)) {
+			const { x, y } = map.project(bubble.position as LngLatLike);
+			const size = bubbleSize(bubble.body);
+			let bottom = y - BUBBLE_ABOVE_PX;
+			const covers = (other: (typeof placed)[number]) =>
+				Math.abs(other.x - x) < (other.width + size.width) / 2 &&
+				bottom > other.y - other.height - 4 &&
+				bottom - size.height < other.y + 4;
+			for (let moved = true; moved;) {
+				const other = placed.find(covers);
+				moved = other !== undefined;
+				if (other) bottom = other.y - other.height - 6;
+			}
+			placed.push({ ...bubble, ...size, x, y: bottom });
+		}
+		return placed;
+	});
 
 	// Everyone where the map can place them, with anyone close together sharing
 	// a pin of side-by-side faces.
@@ -536,10 +619,70 @@
 	<li><span class="swatch" style:background="#888"></span> Photos</li>
 </ul>
 
+<div class="bubbles">
+	{#each placedBubbles as bubble (bubble.key)}
+		<button
+			class="bubble"
+			class:current={bubble.current}
+			style:left="{bubble.x}px"
+			style:top="{bubble.y}px"
+			style:border-color={bubble.colour}
+			style:opacity={1 - bubble.fade * 0.6}
+			aria-label="{bubble.author}: {bubble.body}"
+			onclick={() => moment.set(bubble.time, 'map', bubble.key)}
+		>
+			<span>{bubble.body}</span>
+		</button>
+	{/each}
+</div>
+
 <style>
 	.map {
 		position: absolute;
 		inset: 0;
+	}
+
+	.bubbles {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		pointer-events: none;
+	}
+
+	.bubble {
+		position: absolute;
+		width: max-content;
+		max-width: 220px;
+		padding: 6px 10px;
+		transform: translate(-50%, -100%);
+		border: 0;
+		border-left: 4px solid;
+		border-radius: 8px;
+		background: #f4f1ea;
+		box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+		color: #222;
+		font:
+			13px/1.35 system-ui,
+			sans-serif;
+		text-align: left;
+		cursor: pointer;
+		pointer-events: auto;
+	}
+
+	.bubble span {
+		display: -webkit-box;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 4;
+		line-clamp: 4;
+	}
+
+	.bubble.current {
+		z-index: 1;
+		box-shadow:
+			0 0 0 2px #fff,
+			0 2px 10px rgb(0 0 0 / 40%);
 	}
 
 	.legend {
