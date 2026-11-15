@@ -5,7 +5,7 @@
 	import type { GeoJSONSource, LngLatLike, Map as MapLibreMap } from 'maplibre-gl';
 	// MapLibre finds its worker relative to its own module, which Vite moves.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-	import { colourOf, currentIndex, type Item } from '#lib/explore.ts';
+	import { colourOf, currentIndex, keyOf, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import { distanceKm } from '#lib/geo.ts';
 	import {
@@ -25,6 +25,8 @@
 	const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 	const TRACK_COLOUR = '#3b6ea5';
 	const PICK_RADIUS_PX = 12;
+	const SNAP_RADIUS_PX = 40;
+	const DOUBLE_CLICK_MS = 300;
 	const FACE_SPACING_PX = 26;
 	const SELECTED_WITHIN_MS = 2 * 60 * 60 * 1000;
 	const NOTES_WITHIN_MS = 60 * 60 * 1000; // either side of the moment, for speech bubbles
@@ -181,6 +183,7 @@
 					created.on('mouseleave', layer, () => (created.getCanvas().style.cursor = ''));
 				}
 
+				created.on('dblclick', () => clearTimeout(snapTimer));
 				created.on('click', (event) => {
 					const { x, y } = event.point;
 					const box: [[number, number], [number, number]] = [
@@ -188,7 +191,12 @@
 						[x + PICK_RADIUS_PX, y + PICK_RADIUS_PX]
 					];
 					const nearby = created.queryRenderedFeatures(box, { layers: ['notes', 'fixes'] });
-					if (nearby.length === 0) return;
+					if (nearby.length === 0) {
+						// Unless it turns out to be the start of a double-click to zoom in.
+						clearTimeout(snapTimer);
+						snapTimer = setTimeout(() => snapToItem(x, y), DOUBLE_CLICK_MS);
+						return;
+					}
 					// A place can be passed weeks apart, so take the visit nearest the moment.
 					const away = (feature: (typeof nearby)[number]) =>
 						Math.abs((feature.properties.time as number) - moment.time);
@@ -261,10 +269,44 @@
 		return () => {
 			destroyed = true;
 			cancelAnimationFrame(glideFrame);
+			clearTimeout(snapTimer);
 			map?.remove();
 			map = undefined;
 		};
 	});
+
+	// Where each item was: its own location, or else where the group was.
+	const itemPositions = $derived(
+		items.map((item) => {
+			const place = item.kind === 'photo' ? item.photo.place : item.note.place;
+			return place
+				? ([place.longitude, place.latitude] as Position)
+				: groupPositionAt(data.fixes, item.time);
+		})
+	);
+
+	// Clicking away from the track goes to a photo or note taken near there:
+	// whichever is closest in time to the moment, among those near the click,
+	// or else the nearest one anywhere.
+	let snapTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function snapToItem(x: number, y: number) {
+		if (!map) return;
+		let nearest: { index: number; px: number } | undefined;
+		let chosen: number | undefined;
+		itemPositions.forEach((position, index) => {
+			if (!position) return;
+			const point = map!.project(position as LngLatLike);
+			const px = Math.hypot(point.x - x, point.y - y);
+			if (!nearest || px < nearest.px) nearest = { index, px };
+			if (px > SNAP_RADIUS_PX) return;
+			const away = (other: number) => Math.abs(items[other].time - moment.time);
+			if (chosen === undefined || away(index) < away(chosen)) chosen = index;
+		});
+		const index = chosen ?? nearest?.index;
+		if (index === undefined) return;
+		moment.set(items[index].time, 'map', keyOf(items[index]));
+	}
 
 	function points(
 		entries: { position: [number, number]; properties: Record<string, unknown> }[]
