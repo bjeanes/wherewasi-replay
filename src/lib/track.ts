@@ -137,11 +137,23 @@ function firstAtOrAfter(fixes: Fix[], time: number): number {
 // time to tell. Mixing in other people's fixes would drag them towards
 // whoever had split off from them.
 export function ownPositionAt(own: Fix[], time: number): Position | undefined {
-	if (own.length === 0) return undefined;
+	return Math.min(...gapsAround(own, time)) <= OWN_FIX_MS ? groupPositionAt(own, time) : undefined;
+}
+
+// How long before and after the moment someone's fixes either side were, with
+// no fix on one side counting as never.
+function gapsAround(own: Fix[], time: number): [number, number] {
 	const after = firstAtOrAfter(own, time);
-	const near = [own[after - 1], own[after]].filter((fix) => fix !== undefined);
-	if (near.every((fix) => Math.abs(fix.time - time) > OWN_FIX_MS)) return undefined;
-	return groupPositionAt(own, time);
+	return [
+		after > 0 ? time - own[after - 1].time : Infinity,
+		after < own.length ? own[after].time - time : Infinity
+	];
+}
+
+// How closely someone's fixes pin down where they were at the moment.
+function looseness(own: Fix[], time: number): number {
+	const gaps = gapsAround(own, time);
+	return Math.min(...gaps) === 0 ? 0 : Math.max(...gaps);
 }
 
 // Each person's fixes, together with the photos they're in where we know
@@ -206,7 +218,7 @@ export function whereEveryoneWas(
 ): { groups: { keys: number[]; position: Position }[]; somewhere: number[] } {
 	const placed = [...sighted].flatMap(([key, fixes]) => {
 		const position = ownPositionAt(fixes, time);
-		return position ? [{ key, position }] : [];
+		return position ? [{ key, position, gap: looseness(fixes, time) }] : [];
 	});
 	const missing = travellers.filter((id) => !placed.some(({ key }) => key === id));
 	const travelling = together(placed).filter(({ keys }) =>
@@ -216,35 +228,36 @@ export function whereEveryoneWas(
 		travelling.length === 1 ? travelling[0].position : travelling.length === 0 ? party : undefined;
 	if (!assumed) return { groups: together(placed), somewhere: missing };
 	return {
-		groups: together([...placed, ...missing.map((key) => ({ key, position: assumed }))]),
+		groups: together([
+			...placed,
+			...missing.map((key) => ({ key, position: assumed, gap: Infinity }))
+		]),
 		somewhere: []
 	};
 }
 
-// Groups people whose positions are close enough to share a pin, each group at
-// the middle of its members. Someone only joins a group if they're close to
-// everyone in it, so that a chain of people doesn't stretch one pin across
-// a region.
+// Groups people whose positions are close enough to share a pin. Someone only
+// joins a group if they're close to everyone in it, so that a chain of people
+// doesn't stretch one pin across a region. The pin sits with whoever's fixes
+// most closely surround the moment. The others' positions are often guessed
+// between fixes far apart, cutting corners the group went around.
 export function together<K>(
-	people: { key: K; position: Position }[]
+	people: { key: K; position: Position; gap?: number }[]
 ): { keys: K[]; position: Position }[] {
-	const groups: { keys: K[]; positions: Position[]; position: Position }[] = [];
-	for (const { key, position } of people) {
+	const groups: { keys: K[]; positions: Position[]; position: Position; gap: number }[] = [];
+	for (const { key, position, gap = 0 } of people) {
 		const near = groups.find((group) =>
 			group.positions.every(
 				(member) => distanceKm(toLatLng(member), toLatLng(position)) <= APART_KM
 			)
 		);
 		if (!near) {
-			groups.push({ keys: [key], positions: [position], position });
+			groups.push({ keys: [key], positions: [position], position, gap });
 			continue;
 		}
 		near.keys.push(key);
 		near.positions.push(position);
-		near.position = [
-			near.positions.reduce((sum, [lng]) => sum + lng, 0) / near.positions.length,
-			near.positions.reduce((sum, [, lat]) => sum + lat, 0) / near.positions.length
-		];
+		if (gap < near.gap) Object.assign(near, { position, gap });
 	}
 	return groups.map(({ keys, position }) => ({ keys, position }));
 }

@@ -93,6 +93,17 @@ describe('whereEveryoneWas', () => {
 		expect(whereEveryoneWas(sighted, [1, 2, 3], 1 * hour, undefined).somewhere).toEqual([3]);
 	});
 
+	it('follows whoever was tracked most closely, not a guess between sightings', () => {
+		// Bo's phone goes round a loop while Remy is only seen at either end of it.
+		const sighted = new Map([
+			[1, [fix(0, -3.0, 54.43, 1), fix(1, -3.02, 54.44, 1), fix(2, -3.0, 54.45, 1)]],
+			[2, [fix(0, -3.0, 54.43, 2), fix(2, -3.0, 54.45, 2)]]
+		]);
+		expect(whereEveryoneWas(sighted, [1, 2], 1 * hour, undefined).groups).toEqual([
+			{ keys: [1, 2], position: [-3.02, 54.44] }
+		]);
+	});
+
 	it("falls back to the party's track when nobody is placed", () => {
 		expect(whereEveryoneWas(new Map(), [1, 3], 0, london)).toEqual({
 			groups: [{ keys: [1, 3], position: london }],
@@ -105,14 +116,23 @@ describe('together', () => {
 	it('shares a pin between people close together, and not with someone far off', () => {
 		expect(
 			together([
-				{ key: 'bo', position: [-0.11, 51.52] },
-				{ key: 'remy', position: [-1.26, 51.75] },
-				{ key: 'tess', position: [-0.13, 51.5] }
+				{ key: 'bo', position: [-0.11, 51.52], gap: 60_000 },
+				{ key: 'remy', position: [-1.26, 51.75], gap: 0 },
+				{ key: 'tess', position: [-0.13, 51.5], gap: 3_600_000 }
 			])
 		).toEqual([
-			{ keys: ['bo', 'tess'], position: [expect.closeTo(-0.12), expect.closeTo(51.51)] },
+			{ keys: ['bo', 'tess'], position: [-0.11, 51.52] },
 			{ keys: ['remy'], position: [-1.26, 51.75] }
 		]);
+	});
+
+	it('puts a shared pin with whoever has fixes closest either side', () => {
+		expect(
+			together([
+				{ key: 'guessed', position: [-0.13, 51.5], gap: 3_600_000 },
+				{ key: 'tracked', position: [-0.11, 51.52], gap: 30_000 }
+			])
+		).toEqual([{ keys: ['guessed', 'tracked'], position: [-0.11, 51.52] }]);
 	});
 
 	it("doesn't let a chain of people stretch one pin", () => {
