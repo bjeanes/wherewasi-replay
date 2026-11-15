@@ -734,6 +734,13 @@
 			0 2px 10px rgb(0 0 0 / 40%);
 	}
 
+	/* A phone's map is too short to spare room for it. */
+	@media (max-width: 700px) {
+		.legend {
+			display: none;
+		}
+	}
+
 	.legend {
 		position: absolute;
 		left: 12px;

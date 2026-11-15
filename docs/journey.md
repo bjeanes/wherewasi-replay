@@ -76,6 +76,7 @@ the phones checked in irregularly, and we didn't always travel together.
 - A face filter, for photos of any or all of the people picked.
 - Arrow keys step through the items, permalinks follow the current item,
   tweets link back to Twitter, and photos link to Immich.
+- A first go at a phone layout, which needs trying on a phone.
 
 ## Fixing the photos themselves
 

@@ -20,11 +20,13 @@
 	let width = $state(0);
 	let hovered = $state<number>();
 	let dragging = false;
+	// The days shown hold still while dragging, even when following the moment.
+	let held = $state<number>();
 
 	const byDate = $derived(Object.fromEntries(days.map((day) => [day.date, day])));
 	const itemsByDate = $derived(Object.groupBy(items, (item) => item.day));
 	const lastDate = $derived(days.at(-1)?.date ?? '');
-	const centre = $derived(items[nearestIndex(items, around)]?.day);
+	const centre = $derived(items[nearestIndex(items, held ?? around)]?.day);
 	// Bars are scaled to the busiest hour of the trip, so that they don't
 	// change height as the window moves.
 	const busiest = $derived.by(() => {
@@ -127,6 +129,7 @@
 		height={HEIGHT}
 		onpointerdown={(event) => {
 			dragging = true;
+			held = around;
 			(event.currentTarget as SVGElement).setPointerCapture(event.pointerId);
 			seek(event);
 		}}
@@ -135,7 +138,10 @@
 			if (dragging) seek(event);
 		}}
 		onpointerleave={() => (hovered = undefined)}
-		onlostpointercapture={() => (dragging = false)}
+		onlostpointercapture={() => {
+			dragging = false;
+			held = undefined;
+		}}
 	>
 		{#each columns as column, index (column.date)}
 			{@const left = index * columnWidth}

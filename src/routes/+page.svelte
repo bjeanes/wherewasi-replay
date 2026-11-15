@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { SvelteSet } from 'svelte/reactivity';
+	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import CurrentItem from '#lib/components/CurrentItem.svelte';
 	import FaceFilter from '#lib/components/FaceFilter.svelte';
+	import Filmstrip from '#lib/components/Filmstrip.svelte';
 	import Gallery from '#lib/components/Gallery.svelte';
 	import Preview from '#lib/components/Preview.svelte';
 	import Timeline from '#lib/components/Timeline.svelte';
+	import TimelineZoom from '#lib/components/TimelineZoom.svelte';
 	import TripMap from '#lib/components/TripMap.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -14,6 +16,8 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	const narrow = new MediaQuery('max-width: 700px');
 
 	const LINK_AFTER_MS = 150;
 
@@ -108,32 +112,61 @@
 	<title>Where Was I</title>
 </svelte:head>
 
-<div class="explore">
-	<section class="sidebar">
+{#if narrow.current}
+	<div class="phone">
+		<section class="map">
+			<TripMap {data} {items} {moment} />
+		</section>
 		<div class="current">
 			<CurrentItem {items} people={data.people} {moment} immichUrl={data.immichUrl} onopen={show} />
 		</div>
 		<div class="faces">
 			<FaceFilter people={data.people} photos={data.photos} selected={picked} bind:matchAll />
 		</div>
-		<div class="gallery">
-			<Gallery
-				{items}
-				people={data.people}
-				days={data.days}
-				fixes={data.fixes}
-				{moment}
-				onopen={show}
-			/>
+		<div class="strip">
+			<Filmstrip {items} people={data.people} days={data.days} {moment} onopen={show} />
 		</div>
-	</section>
-	<section class="map">
-		<TripMap {data} {items} {moment} />
-	</section>
-	<footer class="timeline">
-		<Timeline {items} days={data.days} {moment} />
-	</footer>
-</div>
+		<div class="zoom">
+			<TimelineZoom {items} days={data.days} {moment} around={moment.time} />
+		</div>
+		<footer class="timeline">
+			<Timeline {items} days={data.days} {moment} />
+		</footer>
+	</div>
+{:else}
+	<div class="explore">
+		<section class="sidebar">
+			<div class="current">
+				<CurrentItem
+					{items}
+					people={data.people}
+					{moment}
+					immichUrl={data.immichUrl}
+					onopen={show}
+				/>
+			</div>
+			<div class="faces">
+				<FaceFilter people={data.people} photos={data.photos} selected={picked} bind:matchAll />
+			</div>
+			<div class="gallery">
+				<Gallery
+					{items}
+					people={data.people}
+					days={data.days}
+					fixes={data.fixes}
+					{moment}
+					onopen={show}
+				/>
+			</div>
+		</section>
+		<section class="map">
+			<TripMap {data} {items} {moment} />
+		</section>
+		<footer class="timeline">
+			<Timeline {items} days={data.days} {moment} />
+		</footer>
+	</div>
+{/if}
 
 {#if open !== null}
 	<Preview
@@ -182,5 +215,31 @@
 
 	.timeline {
 		grid-column: 1 / -1;
+	}
+
+	/* From the top: a wide, short map, the current photo, the faces, a strip of
+	   thumbnails, the zoomed-in timeline and the whole timeline. */
+	.phone {
+		display: grid;
+		grid-template-rows: minmax(80px, 1fr) minmax(110px, 1.6fr) 46px 84px auto 96px;
+		height: 100dvh;
+		overflow: hidden;
+		background: #111;
+	}
+
+	.phone > * {
+		position: relative;
+		min-height: 0;
+	}
+
+	/* Always open here, so it doesn't need to look like a popup. */
+	.phone .zoom > :global(div) {
+		border: 0;
+		border-radius: 0;
+		box-shadow: none;
+	}
+
+	.phone .timeline {
+		grid-column: auto;
 	}
 </style>
