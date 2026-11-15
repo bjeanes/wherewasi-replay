@@ -13,6 +13,16 @@ export default defineConfig({
 			adapter: adapter()
 		})
 	],
+	server: {
+		// Since Chokidar only reads CHOKIDAR_USEPOLLING after it has chosen
+		// FSEvents on macOS, polling is set here instead. That's needed where
+		// FSEvents is unavailable, such as in a sandbox.
+		watch: {
+			usePolling: process.env.CHOKIDAR_USEPOLLING === '1',
+			// Copies of the flake's inputs (nixpkgs included) and Nix's build outputs.
+			ignored: ['**/.direnv/**', '**/result*/**']
+		}
+	},
 	test: {
 		expect: { requireAssertions: true },
 		projects: [
