@@ -22,7 +22,8 @@
 		"import:legacy": "node --env-file-if-exists=.env scripts/import-legacy.ts",
 		"immich:snapshot": "node --env-file-if-exists=.env scripts/immich-snapshot.ts",
 		"immich:apply": "node --env-file-if-exists=.env scripts/immich-apply.ts",
-		"immich:revert": "node --env-file-if-exists=.env scripts/immich-revert.ts"
+		"immich:revert": "node --env-file-if-exists=.env scripts/immich-revert.ts",
+		"stage:legacy-photos": "node --env-file-if-exists=.env scripts/stage-legacy-photos.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

@@ -86,6 +86,7 @@
             pkgs.sqlite
             pkgs.postgresql # pg_restore, for reading the Heroku dump
             pkgs.exiftool
+            pkgs.immich-go
           ];
         };
       });

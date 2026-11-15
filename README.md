@@ -18,15 +18,16 @@ npm run dev
 
 Settings come from the environment, or from a `.env` file in the repo root.
 
-| Variable          | Purpose                                                  |
-| ----------------- | -------------------------------------------------------- |
-| `DATABASE_PATH`   | SQLite database file, created and migrated on first use. |
-| `TRIP_CONFIG`     | The trip's JSON config. See `trip.example.json`.         |
-| `LEGACY_DUMP`     | The Heroku `pg_dump` of the original app's database.     |
-| `IMMICH_URL`      | The Immich server, e.g. `https://photos.example.ts.net`. |
-| `IMMICH_API_KEY`  | An Immich API key. See below for the permissions.        |
-| `MEDIA_CACHE_DIR` | Where to cache thumbnails from Immich. Optional.         |
-| `CURATION_DIR`    | Where the curation scripts keep snapshots and journals.  |
+| Variable            | Purpose                                                  |
+| ------------------- | -------------------------------------------------------- |
+| `DATABASE_PATH`     | SQLite database file, created and migrated on first use. |
+| `TRIP_CONFIG`       | The trip's JSON config. See `trip.example.json`.         |
+| `LEGACY_DUMP`       | The Heroku `pg_dump` of the original app's database.     |
+| `IMMICH_URL`        | The Immich server, e.g. `https://photos.example.ts.net`. |
+| `IMMICH_API_KEY`    | An Immich API key. See below for the permissions.        |
+| `MEDIA_CACHE_DIR`   | Where to cache thumbnails from Immich. Optional.         |
+| `CURATION_DIR`      | Where the curation scripts keep snapshots and journals.  |
+| `LEGACY_PHOTOS_DIR` | The old app's uploaded photos, with `uploads/` inside.   |
 
 The trip config gives the trip a name and the window it covers. For the old
 app's data, it maps each user ID to that person's full name, as Immich knows
@@ -97,3 +98,32 @@ undo one of those, look up the original value in the snapshot.
 
 Snapshots need an API key with `asset.read`. Applying and reverting also need
 `asset.update`.
+
+## Uploading the old app's photos
+
+Some photos only survive in the old app, which kept them on S3. Since they
+lost their EXIF on the way in, the only time and place we have for each is
+what the phone sent with the post. That might be a while after the photo was
+taken.
+
+```sh
+npm run stage:legacy-photos
+set -a; . ./.env; set +a
+immich-go upload from-folder --server "$IMMICH_URL" --api-key "$IMMICH_API_KEY" \
+  --tag wherewasi/legacy --session-tag --pause-immich-jobs=false --dry-run \
+  "$CURATION_DIR/legacy-photos"
+```
+
+The staging script copies each photo into `CURATION_DIR/legacy-photos` with
+an XMP sidecar, which gives Immich its time, location and a description. The
+description holds the post's text, who posted it and where it came from. The
+sidecar leaves out any location the app doesn't trust, such as one that's too
+coarse, stale or a spike. Once the dry run looks right, run it again without
+`--dry-run`.
+
+To undo the upload, delete the assets tagged `wherewasi/legacy` in Immich and
+empty the trash. Otherwise, Immich rejects the same files as duplicates if you
+upload them again. Then remove that tag and the `{immich-go}` session tag.
+
+The upload needs an API key that can also upload assets and create and apply
+tags.
