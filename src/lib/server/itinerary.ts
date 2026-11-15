@@ -15,7 +15,7 @@ const MIN_SHARE_AT_A_PLACE = 0.1;
 
 export interface Event {
 	time: number;
-	kind: 'photo' | 'note';
+	kind: 'photo' | 'note' | 'caption'; // a caption is counted with its photo
 	city?: string | null;
 	country?: string | null;
 }
@@ -77,7 +77,7 @@ export function itinerary(fixes: Fix[], events: Event[]): { days: Day[]; local: 
 		const event = events[moment.index];
 		const day = dayOf(local[moment.index].date);
 		if (event.kind === 'photo') day.photos++;
-		else day.notes++;
+		else if (event.kind === 'note') day.notes++;
 		const visit: Visits = visits.get(day.date) ?? {
 			cities: new Map(),
 			countryOf: new Map(),

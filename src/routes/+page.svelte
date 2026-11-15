@@ -9,7 +9,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { currentIndex, itemsOf, keyOf, type Item } from '#lib/explore.ts';
+	import { currentIndex, itemsOf, keyOf, noteOf, type Item } from '#lib/explore.ts';
 	import { Moment } from '#lib/moment.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -43,9 +43,11 @@
 	}
 
 	function isLinked(item: Item, params: Pick<URLSearchParams, 'get'>): boolean {
-		return item.kind === 'photo'
-			? params.get('photo') === item.photo.id
-			: params.get('note') === String(item.note.id);
+		const note = noteOf(item);
+		return (
+			(item.kind === 'photo' && params.get('photo') === item.photo.id) ||
+			(note !== null && params.get('note') === String(note.id))
+		);
 	}
 
 	// The address follows whatever is current, so that it can be shared or

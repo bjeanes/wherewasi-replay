@@ -1,10 +1,12 @@
-import type { Note, Person, Photo } from './trip.ts';
+import type { Note, Person, Photo, Place } from './trip.ts';
 
 export type Item = { time: number; timeZone: string; day: string } & (
 	{ kind: 'photo'; photo: Photo } | { kind: 'note'; note: Note }
 );
 
+// A note shown as a photo's caption isn't an item of its own.
 export function itemsOf(photos: Photo[], notes: Note[]): Item[] {
+	const captions = new Set(photos.map((photo) => photo.caption?.id));
 	return [
 		...photos.map((photo): Item => ({
 			kind: 'photo',
@@ -13,14 +15,26 @@ export function itemsOf(photos: Photo[], notes: Note[]): Item[] {
 			day: photo.day,
 			photo
 		})),
-		...notes.map((note): Item => ({
-			kind: 'note',
-			time: note.occurredAt,
-			timeZone: note.timeZone,
-			day: note.day,
-			note
-		}))
+		...notes
+			.filter((note) => !captions.has(note.id))
+			.map((note): Item => ({
+				kind: 'note',
+				time: note.occurredAt,
+				timeZone: note.timeZone,
+				day: note.day,
+				note
+			}))
 	].sort((a, b) => a.time - b.time);
+}
+
+export function noteOf(item: Item): Note | null {
+	return item.kind === 'note' ? item.note : item.photo.caption;
+}
+
+export function placeOf(item: Item): Place | null {
+	return item.kind === 'note'
+		? item.note.place
+		: (item.photo.place ?? item.photo.caption?.place ?? null);
 }
 
 export function keyOf(item: Item): string {

@@ -23,6 +23,7 @@
 	const index = $derived(currentIndex(items, moment));
 	const item = $derived(index === -1 ? undefined : items[index]);
 	const photoId = $derived(item?.kind === 'photo' ? item.photo.id : undefined);
+	const caption = $derived(item?.kind === 'photo' ? item.photo.caption : null);
 	const nameOf = (id: number | null) => people.find((person) => person.id === id)?.name;
 	const pictured = $derived(
 		item?.kind === 'photo'
@@ -113,6 +114,12 @@
 				{/if}
 			</button>
 		{/if}
+		{#if caption}
+			<p class="said" style:border-color={colourOf(people, caption.personId)}>
+				{caption.body}
+				<span class="author">{nameOf(caption.personId)}</span>
+			</p>
+		{/if}
 		<p class="caption">
 			<span class="when">
 				{formatTime(item.time, item.timeZone)}
@@ -136,6 +143,7 @@
 				<a href="{immichUrl}/photos/{item.photo.id}" target="_blank" rel="noreferrer">
 					Open in Immich
 				</a>
+				{#if caption?.tweetId}<TweetLink id={caption.tweetId} />{/if}
 			{:else if item.note.tweetId}
 				<TweetLink id={item.note.tweetId} />
 			{/if}
@@ -193,6 +201,25 @@
 			16px/1.4 system-ui,
 			sans-serif;
 		text-align: left;
+	}
+
+	.said {
+		flex: none;
+		max-height: 30%;
+		margin: 6px 0 0;
+		padding: 8px 12px;
+		overflow: auto;
+		border-left: 6px solid;
+		background: #f4f1ea;
+		color: #222;
+		font:
+			15px/1.4 system-ui,
+			sans-serif;
+	}
+
+	.said .author {
+		display: inline;
+		margin: 0 0 0 8px;
 	}
 
 	.author {

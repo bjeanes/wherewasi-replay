@@ -39,6 +39,7 @@ export interface Photo {
 	thumbhash: string | null;
 	place: Place | null;
 	pictured: number[]; // people IDs
+	caption: Note | null; // the post it was shared with in the old app
 	timeZone: string;
 	day: string;
 }

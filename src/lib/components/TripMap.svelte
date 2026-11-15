@@ -5,7 +5,7 @@
 	import type { GeoJSONSource, LngLatLike, Map as MapLibreMap } from 'maplibre-gl';
 	// MapLibre finds its worker relative to its own module, which Vite moves.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-	import { colourOf, currentIndex, keyOf, type Item } from '#lib/explore.ts';
+	import { colourOf, currentIndex, keyOf, noteOf, placeOf, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import { distanceKm } from '#lib/geo.ts';
 	import {
@@ -18,7 +18,7 @@
 		type Box,
 		type Position
 	} from '#lib/track.ts';
-	import type { TripData } from '#lib/trip.ts';
+	import type { Note, TripData } from '#lib/trip.ts';
 
 	let { data, items, moment }: { data: TripData; items: Item[]; moment: Moment } = $props();
 
@@ -44,15 +44,16 @@
 	let container: HTMLDivElement;
 	let map = $state<MapLibreMap>();
 	let ready = $state(false);
+	const captionedBy = $derived(
+		new Map(data.photos.flatMap((photo) => (photo.caption ? [[photo.caption.id, photo.id]] : [])))
+	);
 
 	const travellers = $derived(
 		data.people.filter((person) => data.fixes.some((fix) => fix.personId === person.id))
 	);
 	const sighted = $derived(sightings(data.fixes, data.photos));
 	// The items being shown that can be pinned on the map.
-	const located = $derived(
-		items.filter((item) => (item.kind === 'photo' ? item.photo.place : item.note.place))
-	);
+	const located = $derived(items.filter((item) => placeOf(item)));
 
 	onMount(() => {
 		let destroyed = false;
@@ -126,7 +127,9 @@
 								position: [note.place!.longitude, note.place!.latitude],
 								properties: {
 									time: note.occurredAt,
-									key: `note:${note.id}`,
+									key: captionedBy.has(note.id)
+										? `photo:${captionedBy.get(note.id)}`
+										: `note:${note.id}`,
 									colour: colourOf(data.people, note.personId)
 								}
 							}))
@@ -278,7 +281,7 @@
 	// Where each item was: its own location, or else where the group was.
 	const itemPositions = $derived(
 		items.map((item) => {
-			const place = item.kind === 'photo' ? item.photo.place : item.note.place;
+			const place = placeOf(item);
 			return place
 				? ([place.longitude, place.latitude] as Position)
 				: groupPositionAt(data.fixes, item.time);
@@ -347,20 +350,24 @@
 	// each author's closest note to the moment is shown.
 	const bubbles = $derived.by((): Bubble[] => {
 		const time = moment.time;
-		const closest: Record<string, Item & { kind: 'note' }> = {};
+		const closest: Record<string, { item: Item; note: Note }> = {};
 		for (const item of items) {
-			if (item.kind !== 'note' || Math.abs(item.time - time) > NOTES_WITHIN_MS) continue;
-			const author = String(item.note.personId);
+			const note = noteOf(item);
+			if (!note || Math.abs(item.time - time) > NOTES_WITHIN_MS) continue;
+			const author = String(note.personId);
 			const best = closest[author];
-			if (!best || Math.abs(item.time - time) < Math.abs(best.time - time)) closest[author] = item;
+			if (!best || Math.abs(item.time - time) < Math.abs(best.item.time - time)) {
+				closest[author] = { item, note };
+			}
 		}
-		return Object.values(closest).flatMap(({ time: written, note }) => {
+		return Object.values(closest).flatMap(({ item, note }) => {
+			const written = item.time;
 			const position: Position | undefined = note.place
 				? [note.place.longitude, note.place.latitude]
 				: (note.personId !== null && ownPositionAt(sighted.get(note.personId) ?? [], written)) ||
 					groupPositionAt(data.fixes, written);
 			if (!position) return [];
-			const key = `note:${note.id}`;
+			const key = keyOf(item);
 			return [
 				{
 					key,
@@ -442,7 +449,7 @@
 		const item = items[currentIndex(items, { time, item: moment.item })];
 		const recent = item && Math.abs(item.time - time) <= SELECTED_WITHIN_MS;
 		const people = !recent ? [] : item.kind === 'note' ? [item.note.personId] : item.photo.pictured;
-		const place = !recent ? null : item.kind === 'note' ? item.note.place : item.photo.place;
+		const place = !recent ? null : placeOf(item);
 		const spot: Position | undefined = place ? [place.longitude, place.latitude] : undefined;
 
 		let focus = groups.filter(({ keys }) => keys.some((key) => people.includes(key)));
@@ -475,7 +482,7 @@
 		if (located.length === 0) return [];
 		const item = located[currentIndex(located, { time, item: moment.item })];
 		if (Math.abs(item.time - time) > SELECTED_WITHIN_MS) return [];
-		const place = item.kind === 'photo' ? item.photo.place! : item.note.place!;
+		const place = placeOf(item)!;
 		const personId = item.kind === 'note' ? item.note.personId : null;
 		return [
 			{

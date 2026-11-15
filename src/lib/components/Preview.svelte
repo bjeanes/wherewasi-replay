@@ -39,7 +39,19 @@
 				></video>
 			{/key}
 		{:else if item.kind === 'photo'}
-			<img src="/media/photos/{item.photo.id}/preview" alt="" />
+			<img
+				class:captioned={item.photo.caption}
+				src="/media/photos/{item.photo.id}/preview"
+				alt=""
+			/>
+			{#if item.photo.caption}
+				<blockquote class="said" style:border-color={colourOf(people, item.photo.caption.personId)}>
+					{item.photo.caption.body}
+					<footer>
+						{people.find((person) => person.id === item.photo.caption?.personId)?.name}
+					</footer>
+				</blockquote>
+			{/if}
 		{:else}
 			<blockquote style:border-color={colourOf(people, item.note.personId)}>
 				{item.note.body}
@@ -101,6 +113,16 @@
 		color: #222;
 		font-size: 18px;
 		text-align: left;
+	}
+
+	img.captioned {
+		max-height: 60dvh;
+	}
+
+	blockquote.said {
+		margin: 8px auto 0;
+		padding: 10px 16px;
+		font-size: 15px;
 	}
 
 	blockquote footer {

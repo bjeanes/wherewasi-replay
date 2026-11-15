@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
 	colourOf,
 	currentIndex,
+	itemsOf,
+	keyOf,
 	localMidnight,
 	nearestIndex,
 	offsetMs,
 	type Item
 } from './explore.ts';
+import type { Note, Photo } from './trip.ts';
 
 describe('nearestIndex', () => {
 	const items = [10, 20, 40].map((time) => ({ time }));
@@ -45,6 +48,16 @@ describe('currentIndex', () => {
 
 	it('falls back to the nearest when nothing was picked', () => {
 		expect(currentIndex(items, { time: 20 })).toBe(1);
+	});
+});
+
+describe('itemsOf', () => {
+	it("leaves out a note shown as a photo's caption", () => {
+		const note = (id: number, occurredAt: number) => ({ id, occurredAt }) as Note;
+		const caption = note(1, 10);
+		const photos = [{ id: 'a', takenAt: 10, caption } as Photo];
+
+		expect(itemsOf(photos, [caption, note(2, 20)]).map(keyOf)).toEqual(['photo:a', 'note:2']);
 	});
 });
 

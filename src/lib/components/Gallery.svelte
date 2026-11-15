@@ -331,7 +331,7 @@
 									aria-label="{item.photo.kind === 'video' ? 'Video' : 'Photo'}, {formatTime(
 										item.time,
 										item.timeZone
-									)}"
+									)}{item.photo.caption ? `: ${item.photo.caption.body}` : ''}"
 									style:background-image={placeholder(item.photo.thumbhash) &&
 										`url(${placeholder(item.photo.thumbhash)})`}
 									onclick={() => select(index)}
@@ -344,6 +344,14 @@
 											((event.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
 									/>
 									{#if item.photo.kind === 'video'}<span class="badge">▶</span>{/if}
+									{#if item.photo.caption}
+										<span
+											class="said"
+											style:border-color={colourOf(people, item.photo.caption.personId)}
+										>
+											{item.photo.caption.body}
+										</span>
+									{/if}
 								</button>
 							{:else}
 								<button
@@ -487,6 +495,30 @@
 	.badge.tweet {
 		color: #1d9bf0;
 		text-shadow: none;
+	}
+
+	.said {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		display: -webkit-box;
+		padding: 3px 6px;
+		overflow: hidden;
+		border-left: 4px solid;
+		background: rgb(244 241 234 / 0.92);
+		color: #222;
+		font:
+			11px/1.3 system-ui,
+			sans-serif;
+		text-align: left;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
+
+	.cell.current .said {
+		inset: auto 3px 3px;
 	}
 
 	.note.tweet {

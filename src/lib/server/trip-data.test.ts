@@ -64,4 +64,26 @@ describe('tripData', () => {
 			empty: []
 		});
 	});
+
+	it("captions the old app's photos with the posts they were shared with", () => {
+		const db = openDatabase(':memory:');
+		db.exec(`
+			INSERT INTO track_points (id, occurred_at, latitude, longitude) VALUES (1, 0, 51.5, -0.12);
+			INSERT INTO notes (id, occurred_at, body) VALUES (1, 0, 'Notre Dame!');
+			INSERT INTO legacy_points (id, track_point_id, note_id, kind, has_photo) VALUES (529, 1, 1, 'post', 1);
+			INSERT INTO photos (id, taken_at, kind, file_name) VALUES
+				('posted', 0, 'image', 'wherewasi-529.jpg'),
+				('other', 0, 'image', 'IMG_0529.JPG');
+		`);
+
+		const data = tripData(db);
+
+		expect(Object.fromEntries(data.photos.map(({ id, caption }) => [id, caption?.body]))).toEqual({
+			posted: 'Notre Dame!',
+			other: undefined
+		});
+		expect(data.days.map(({ photos, notes }) => ({ photos, notes }))).toEqual([
+			{ photos: 2, notes: 0 }
+		]);
+	});
 });

@@ -117,6 +117,21 @@ export function tripData(db: DatabaseSync): TripData {
 		accuracy: number | null;
 	}[];
 
+	// The old app's photos were uploaded to Immich named after their point.
+	const captionOf = new Map(
+		(
+			db
+				.prepare(
+					`SELECT photos.id AS photo_id, legacy_points.note_id
+					 FROM photos
+					 JOIN legacy_points ON photos.file_name = 'wherewasi-' || legacy_points.id || '.jpg'
+					 WHERE legacy_points.note_id IS NOT NULL`
+				)
+				.all() as { photo_id: string; note_id: number }[]
+		).map(({ photo_id, note_id }) => [photo_id, note_id])
+	);
+	const captioned = new Set(captionOf.values());
+
 	// Places are named from GeoNames once it has loaded, at the photo or note's
 	// own location or else where the group was. Until then, only Immich's names
 	// for the photos with GPS are known. Either way, a location that was set
@@ -139,8 +154,9 @@ export function tripData(db: DatabaseSync): TripData {
 		}),
 		...noteRows.map((row) => ({
 			time: row.occurred_at,
-			kind: 'note' as const,
+			kind: captioned.has(row.id) ? ('caption' as const) : ('note' as const),
 			...(known &&
+				!captioned.has(row.id) &&
 				placeAt(row.occurred_at, placed.has(`point:${row.point_id}`) ? placeOf(row) : null))
 		}))
 	]);
@@ -175,6 +191,7 @@ export function tripData(db: DatabaseSync): TripData {
 		height: row.height,
 		thumbhash: row.thumbhash,
 		pictured: pictured[row.id] ?? [],
+		caption: notes.find((note) => note.id === captionOf.get(row.id)) ?? null,
 		place: placed.has(`photo:${row.id}`) ? placeOf({ ...row, accuracy: null }) : null,
 		timeZone: local[index].timeZone,
 		day: local[index].date
