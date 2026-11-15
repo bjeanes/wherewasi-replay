@@ -1,20 +1,31 @@
 <script lang="ts">
 	import Bird from './Bird.svelte';
 	import { thumbHashToDataURL } from 'thumbhash';
-	import { colourOf, currentIndex, formatDay, formatTime, keyOf, type Item } from '#lib/explore.ts';
+	import {
+		colourOf,
+		currentIndex,
+		formatDay,
+		formatTime,
+		keyOf,
+		localMidnight,
+		type Item
+	} from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
-	import type { Day, Person } from '#lib/trip.ts';
+	import { distanceKm } from '#lib/geo.ts';
+	import type { Day, Fix, Person } from '#lib/trip.ts';
 
 	let {
 		items,
 		people,
 		days,
+		fixes,
 		moment,
 		onopen
 	}: {
 		items: Item[];
 		people: Person[];
 		days: Day[];
+		fixes: Fix[];
 		moment: Moment;
 		onopen: (index: number) => void;
 	} = $props();
@@ -24,12 +35,19 @@
 	const HEADER = 96;
 	const GAP_ROW = 30;
 	const GAP_MS = 60 * 60 * 1000; // a pause this long within a day gets its own row
+	// A pause is time to scroll through if the track shows us going somewhere.
+	const MIN_TRAVEL_FIXES = 3;
+	const MIN_TRAVEL_KM = 2;
+	const TRAVEL_PX_PER_HOUR = 24;
+	const MAX_TRAVEL_PX = 360;
+	const MIN_PIECE_MS = 15 * 60 * 1000; // shorter pieces of a pause, either side of midnight, are left out
 	const OVERSCAN = 600;
 
-	type Row =
-		| { kind: 'header'; top: number; height: number; first: number }
-		| { kind: 'gap'; top: number; height: number; first: number; hours: number }
-		| { kind: 'items'; top: number; height: number; first: number; indices: number[] };
+	type Row = { key: string; top: number; height: number; first: number } & (
+		| { kind: 'header'; date: string }
+		| { kind: 'gap'; hours: number; from: number; to: number; travel: boolean }
+		| { kind: 'items'; indices: number[] }
+	);
 
 	let scroller: HTMLDivElement;
 	let width = $state(0);
@@ -45,6 +63,20 @@
 	// down, rather than at the very top where it may be half scrolled away.
 	const readingLine = $derived(height / 3);
 
+	// Which items come after a pause in which the track shows us going somewhere,
+	// rather than staying put overnight. It doesn't depend on the layout, so it
+	// isn't redone on every resize.
+	const afterTravel = $derived(
+		items.map((item, index) => {
+			const previous = items[index - 1];
+			return (
+				previous !== undefined &&
+				item.time - previous.time >= GAP_MS &&
+				travelled(previous.time, item.time)
+			);
+		})
+	);
+
 	const layout = $derived.by(() => {
 		const rows: Row[] = [];
 		const rowOfItem: number[] = [];
@@ -52,20 +84,69 @@
 		let day = '';
 		let current: Extract<Row, { kind: 'items' }> | undefined;
 
+		const header = (date: string, first: number) => {
+			rows.push({
+				kind: 'header',
+				key: `header-${first}-${date}`,
+				top,
+				height: HEADER,
+				first,
+				date
+			});
+			top += HEADER;
+		};
+		// A pause we spent travelling gets room in proportion to how long it was,
+		// so that scrolling through it moves the map along the track.
+		const pause = (from: number, to: number, first: number, travel: boolean) => {
+			const hours = (to - from) / GAP_MS;
+			const height = travel
+				? Math.min(MAX_TRAVEL_PX, GAP_ROW + hours * TRAVEL_PX_PER_HOUR)
+				: GAP_ROW;
+			const key = `gap-${first}-${from}`;
+			rows.push({ kind: 'gap', key, top, height, first, hours, from, to, travel });
+			top += height;
+		};
+
 		items.forEach((item, index) => {
+			const previous = items[index - 1];
+			const travel = afterTravel[index];
 			if (item.day !== day) {
+				// Days we have nothing to show for still get a header. A pause spent
+				// travelling is split at each midnight, so that each day's header falls
+				// in its place.
+				const dates = [
+					...days
+						.filter(({ date }) => day && date > day && date < item.day)
+						.map(({ date }) => date),
+					item.day
+				];
+				let from = previous?.time;
+				for (const date of dates) {
+					if (travel && from !== undefined) {
+						const midnight = Math.min(item.time, localMidnight(date, previous.timeZone));
+						if (midnight - from >= MIN_PIECE_MS) pause(from, midnight, index, true);
+						from = Math.max(from, midnight);
+					}
+					header(date, index);
+				}
+				if (travel && from !== undefined && item.time - from >= MIN_PIECE_MS) {
+					pause(from, item.time, index, true);
+				}
 				day = item.day;
-				rows.push({ kind: 'header', top, height: HEADER, first: index });
-				top += HEADER;
 				current = undefined;
-			} else if (item.time - items[index - 1].time >= GAP_MS) {
-				const hours = Math.round((item.time - items[index - 1].time) / GAP_MS);
-				rows.push({ kind: 'gap', top, height: GAP_ROW, first: index, hours });
-				top += GAP_ROW;
+			} else if (previous && item.time - previous.time >= GAP_MS) {
+				pause(previous.time, item.time, index, travel);
 				current = undefined;
 			}
 			if (!current || current.indices.length === columns) {
-				current = { kind: 'items', top, height: tile + GAP, first: index, indices: [] };
+				current = {
+					kind: 'items',
+					key: `items-${index}`,
+					top,
+					height: tile + GAP,
+					first: index,
+					indices: []
+				};
 				rows.push(current);
 				top += tile + GAP;
 			}
@@ -76,6 +157,29 @@
 		return { rows, rowOfItem, total: top };
 	});
 
+	// Whether any one of us went somewhere between two times, going by our own
+	// fixes. Comparing everyone's would count two of us a few kilometres apart.
+	function travelled(from: number, to: number): boolean {
+		const between = fixes.slice(firstAfter(from), firstAfter(to - 1));
+		if (between.length < MIN_TRAVEL_FIXES) return false;
+		const starts: Record<string, Fix> = {};
+		return between.some((fix) => {
+			const start = (starts[String(fix.personId)] ??= fix);
+			return distanceKm(start, fix) >= MIN_TRAVEL_KM;
+		});
+	}
+
+	function firstAfter(time: number): number {
+		let low = 0;
+		let high = fixes.length;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if (fixes[middle].time <= time) low = middle + 1;
+			else high = middle;
+		}
+		return low;
+	}
+
 	const visible = $derived(
 		layout.rows.filter(
 			(row) =>
@@ -84,6 +188,16 @@
 	);
 
 	const current = $derived(currentIndex(items, moment));
+	// Part way through a pause, no tile is the moment.
+	const pausedAt = $derived(
+		moment.item === undefined
+			? layout.rows.find(
+					(row) =>
+						row.kind === 'gap' && row.travel && row.from < moment.time && moment.time < row.to
+				)
+			: undefined
+	);
+	const highlighted = $derived(pausedAt ? -1 : current);
 	let followedLayout: typeof layout | undefined;
 
 	// The line starts at the very top when scrolled to the top, so that the first
@@ -95,7 +209,7 @@
 	// Clicking the current tile again opens it, which also gives keyboard users a
 	// way to open it without leaving the gallery.
 	function select(index: number) {
-		if (index === current) onopen(index);
+		if (index === highlighted) onopen(index);
 		else moment.set(items[index].time, 'gallery', keyOf(items[index]));
 	}
 
@@ -112,10 +226,14 @@
 		}
 		const line = scrollTop + lineOffset(scrollTop);
 		const at = layout.rows.findIndex((row) => row.top + row.height > line);
-		const row = layout.rows[at]?.kind === 'items' ? layout.rows[at] : layout.rows[at + 1];
-		if (row?.kind !== 'items') return;
-		// Moves through the row's tiles as the row passes the line.
+		const row = layout.rows[at]?.kind === 'header' ? layout.rows[at + 1] : layout.rows[at];
+		if (!row || row.kind === 'header') return;
+		// Moves through the row's tiles, or the pause's time, as it passes the line.
 		const share = Math.min(0.999, Math.max(0, (line - row.top) / row.height));
+		if (row.kind === 'gap') {
+			if (row.travel) moment.set(row.from + share * (row.to - row.from), 'gallery');
+			return;
+		}
 		const item = items[row.indices[Math.floor(share * row.indices.length)]];
 		moment.set(item.time, 'gallery', keyOf(item));
 	}
@@ -128,11 +246,13 @@
 		followedLayout = layout;
 		if (moment.source === 'gallery' && !reflowed) return;
 
+		const paused = pausedAt;
 		const row = layout.rows[layout.rowOfItem[current]];
-		const target = Math.min(
-			scrollFor(row.top + row.height / 2),
-			scroller.scrollHeight - scroller.clientHeight
-		);
+		const y =
+			paused?.kind === 'gap'
+				? paused.top + ((moment.time - paused.from) / (paused.to - paused.from)) * paused.height
+				: row.top + row.height / 2;
+		const target = Math.min(scrollFor(y), scroller.scrollHeight - scroller.clientHeight);
 		const before = scroller.scrollTop;
 		scroller.scrollTop = target;
 		following ||= scroller.scrollTop !== before;
@@ -175,9 +295,9 @@
 	{onscroll}
 >
 	<div class="canvas" style:height="{layout.total + height - readingLine}px">
-		{#each visible as row (`${row.kind}-${row.first}`)}
+		{#each visible as row (row.key)}
 			{#if row.kind === 'header'}
-				{@const date = items[row.first].day}
+				{@const date = row.date}
 				{@const day = dayByDate.get(date)}
 				<hgroup class="day" style:top="{row.top}px">
 					{#if day}<p class="number">Day {day.number} of {lastDay}</p>{/if}
@@ -187,15 +307,24 @@
 					{/if}
 				</hgroup>
 			{:else if row.kind === 'gap'}
-				<p class="gap" style:top="{row.top}px">
-					{row.hours}
-					{row.hours === 1 ? 'hour' : 'hours'} later
+				{@const length =
+					row.hours < 1
+						? plural(Math.round(row.hours * 60), 'minute')
+						: plural(Math.round(row.hours), 'hour')}
+				<p
+					class="gap"
+					class:travel={row.travel}
+					style:top="{row.top}px"
+					style:height="{row.height}px"
+				>
+					{length}
+					{row.travel ? 'on the move' : 'later'}
 				</p>
 			{:else}
 				<div class="row" style:top="{row.top}px" style:--tile="{tile}px">
 					{#each row.indices as index (index)}
 						{@const item = items[index]}
-						<div class="cell" class:current={index === current}>
+						<div class="cell" class:current={index === highlighted}>
 							{#if item.kind === 'photo'}
 								<button
 									class="tile photo"
@@ -296,6 +425,7 @@
 		position: absolute;
 		left: 0;
 		right: 0;
+		box-sizing: border-box;
 		margin: 0;
 		padding: 8px;
 		color: #888;
@@ -303,6 +433,10 @@
 			italic 12px/1 system-ui,
 			sans-serif;
 		text-align: center;
+	}
+
+	.gap.travel {
+		background: linear-gradient(#555, #555) center 28px / 2px calc(100% - 36px) no-repeat;
 	}
 
 	.row {

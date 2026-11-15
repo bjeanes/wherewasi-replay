@@ -109,3 +109,11 @@ export function offsetMs(timeZone: string, time: number): number {
 	);
 	return local - Math.floor(time / 60_000) * 60_000;
 }
+
+// When a local date began. The offset is taken again near midnight itself, in
+// case the clocks changed later that day.
+export function localMidnight(date: string, timeZone: string): number {
+	const utc = Date.parse(date);
+	const noon = utc + 12 * 60 * 60 * 1000;
+	return utc - offsetMs(timeZone, utc - offsetMs(timeZone, noon));
+}

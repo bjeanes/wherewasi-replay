@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatTime, nearestIndex, offsetMs, type Item } from '#lib/explore.ts';
+	import { formatTime, localMidnight, nearestIndex, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import type { Day } from '#lib/trip.ts';
 
@@ -50,7 +50,7 @@
 		const starts = dates.map((date, index) => {
 			timeZone = zones[index] ?? (index === 0 ? known : timeZone);
 			zones[index] = timeZone;
-			return midnight(date, timeZone);
+			return localMidnight(date, timeZone);
 		});
 		return dates.slice(0, -1).map((date, index) => {
 			const start = starts[index];
@@ -75,11 +75,6 @@
 
 	const numberOf = (date: string) =>
 		Math.round((Date.parse(date) - Date.parse(days[0].date)) / DAY_MS) + 1;
-
-	function midnight(date: string, timeZone: string): number {
-		const utc = Date.parse(date);
-		return utc - offsetMs(timeZone, utc - offsetMs(timeZone, utc + DAY_MS / 2));
-	}
 
 	// Room on the right for the last day's angled name.
 	const RIGHT = 56;

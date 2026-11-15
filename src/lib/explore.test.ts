@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { colourOf, currentIndex, nearestIndex, offsetMs, type Item } from './explore.ts';
+import {
+	colourOf,
+	currentIndex,
+	localMidnight,
+	nearestIndex,
+	offsetMs,
+	type Item
+} from './explore.ts';
 
 describe('nearestIndex', () => {
 	const items = [10, 20, 40].map((time) => ({ time }));
@@ -48,5 +55,14 @@ describe('offsetMs', () => {
 		expect(offsetMs('Europe/Paris', Date.parse('2010-03-29T12:00Z'))).toBe(2 * HOUR_MS);
 		expect(offsetMs('Australia/Brisbane', Date.parse('2010-03-20T12:00Z'))).toBe(10 * HOUR_MS);
 		expect(offsetMs('UTC', Date.parse('2010-03-20T12:34:56Z'))).toBe(0);
+	});
+});
+
+describe('localMidnight', () => {
+	it('is when the date began where we were, on the days the clocks changed too', () => {
+		expect(localMidnight('2010-03-28', 'Europe/Paris')).toBe(Date.parse('2010-03-27T23:00Z'));
+		expect(localMidnight('2010-03-29', 'Europe/Paris')).toBe(Date.parse('2010-03-28T22:00Z'));
+		expect(localMidnight('2010-10-31', 'Europe/Paris')).toBe(Date.parse('2010-10-30T22:00Z'));
+		expect(localMidnight('2010-03-20', 'Australia/Brisbane')).toBe(Date.parse('2010-03-19T14:00Z'));
 	});
 });

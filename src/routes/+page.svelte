@@ -111,7 +111,14 @@
 			<FaceFilter people={data.people} photos={data.photos} selected={picked} />
 		</div>
 		<div class="gallery">
-			<Gallery {items} people={data.people} days={data.days} {moment} onopen={show} />
+			<Gallery
+				{items}
+				people={data.people}
+				days={data.days}
+				fixes={data.fixes}
+				{moment}
+				onopen={show}
+			/>
 		</div>
 	</section>
 	<section class="map">
