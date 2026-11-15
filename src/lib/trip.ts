@@ -24,6 +24,7 @@ export interface Note {
 	personId: number | null;
 	occurredAt: number;
 	body: string;
+	tweetId: string | null; // if it was a tweet
 	place: Place | null;
 	timeZone: string; // where we were at the time
 	day: string; // the local date, YYYY-MM-DD

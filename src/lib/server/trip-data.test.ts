@@ -16,6 +16,8 @@ describe('tripData', () => {
 			INSERT INTO notes (id, person_id, occurred_at, body) VALUES
 				(1, 1, 86400000, 'Paris'), (2, 2, 21600000, 'Incheon, apparently');
 			INSERT INTO note_locations (note_id, track_point_id) VALUES (1, 1), (2, 3);
+			INSERT INTO legacy_points (note_id, kind, tweet_id, has_photo) VALUES
+				(1, 'tweet', '10768398381', 0), (2, 'post', NULL, 0);
 			INSERT INTO photos (id, taken_at, latitude, longitude, kind) VALUES
 				('geotagged', 3600000, 51.5, -0.12, 'image'),
 				('untagged', 50400000, NULL, NULL, 'image');
@@ -29,9 +31,9 @@ describe('tripData', () => {
 			{ time: 43200000, longitude: 12.5, latitude: 41.9, personId: 2 },
 			{ time: 86400000, longitude: 2.35, latitude: 48.85, personId: 1 }
 		]);
-		expect(data.notes.map(({ body, place }) => ({ body, place }))).toEqual([
-			{ body: 'Incheon, apparently', place: null },
-			{ body: 'Paris', place: { longitude: 2.35, latitude: 48.85 } }
+		expect(data.notes.map(({ body, place, tweetId }) => ({ body, place, tweetId }))).toEqual([
+			{ body: 'Incheon, apparently', place: null, tweetId: null },
+			{ body: 'Paris', place: { longitude: 2.35, latitude: 48.85 }, tweetId: '10768398381' }
 		]);
 		expect(data.photos.map(({ id, place }) => ({ id, place }))).toEqual([
 			{ id: 'geotagged', place: { longitude: -0.12, latitude: 51.5 } },

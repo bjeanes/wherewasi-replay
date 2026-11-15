@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TweetLink from './TweetLink.svelte';
 	import { colourOf, currentIndex, formatTime, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
 	import type { Person } from '#lib/trip.ts';
@@ -135,6 +136,8 @@
 				<a href="{immichUrl}/photos/{item.photo.id}" target="_blank" rel="noreferrer">
 					Open in Immich
 				</a>
+			{:else if item.note.tweetId}
+				<TweetLink id={item.note.tweetId} />
 			{/if}
 		</p>
 	</div>

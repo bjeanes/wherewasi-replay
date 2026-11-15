@@ -97,11 +97,12 @@ export function tripData(db: DatabaseSync): TripData {
 
 	const noteRows = db
 		.prepare(
-			`SELECT notes.id, notes.person_id, notes.occurred_at, body,
+			`SELECT notes.id, notes.person_id, notes.occurred_at, body, tweet_id,
 				   track_points.id AS point_id, longitude, latitude, accuracy
 				 FROM notes
-				 LEFT JOIN note_locations ON note_id = notes.id
+				 LEFT JOIN note_locations ON note_locations.note_id = notes.id
 				 LEFT JOIN track_points ON track_points.id = note_locations.track_point_id
+				 LEFT JOIN legacy_points ON legacy_points.note_id = notes.id
 				 ORDER BY notes.occurred_at`
 		)
 		.all() as {
@@ -109,6 +110,7 @@ export function tripData(db: DatabaseSync): TripData {
 		person_id: number | null;
 		occurred_at: number;
 		body: string;
+		tweet_id: string | null;
 		point_id: number | null;
 		longitude: number | null;
 		latitude: number | null;
@@ -149,6 +151,7 @@ export function tripData(db: DatabaseSync): TripData {
 		personId: row.person_id,
 		occurredAt: row.occurred_at,
 		body: row.body,
+		tweetId: row.tweet_id,
 		place: placed.has(`point:${row.point_id}`) ? placeOf(row) : null,
 		timeZone: localNotes[index].timeZone,
 		day: localNotes[index].date

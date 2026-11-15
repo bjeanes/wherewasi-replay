@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Bird from './Bird.svelte';
 	import { thumbHashToDataURL } from 'thumbhash';
 	import { colourOf, currentIndex, formatDay, formatTime, keyOf, type Item } from '#lib/explore.ts';
 	import type { Moment } from '#lib/moment.svelte.ts';
@@ -218,6 +219,7 @@
 							{:else}
 								<button
 									class="tile note"
+									class:tweet={item.note.tweetId}
 									style:border-color={colourOf(people, item.note.personId)}
 									onclick={() => select(index)}
 								>
@@ -225,6 +227,9 @@
 										<img class="face" src="/media/people/{item.note.personId}" alt="" />
 									{/if}
 									<span class="body">{item.note.body}</span>
+									{#if item.note.tweetId}
+										<span class="badge tweet"><Bird /><span class="hidden">(tweet)</span></span>
+									{/if}
 								</button>
 							{/if}
 						</div>
@@ -343,6 +348,24 @@
 		bottom: 4px;
 		color: #fff;
 		text-shadow: 0 0 4px #000;
+	}
+
+	.badge.tweet {
+		color: #1d9bf0;
+		text-shadow: none;
+	}
+
+	.note.tweet {
+		padding-bottom: 24px;
+	}
+
+	.hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 
 	.note {

@@ -61,6 +61,11 @@ export function colourOf(people: Person[], personId: number | null): string {
 	return index === -1 ? '#666' : COLOURS[index % COLOURS.length];
 }
 
+// Twitter finds the tweet from its ID alone, whoever posted it.
+export function tweetUrl(id: string): string {
+	return `https://twitter.com/i/web/status/${id}`;
+}
+
 export function formatTime(time: number, timeZone = 'UTC'): string {
 	return new Date(time).toLocaleString('en-AU', {
 		timeZone,

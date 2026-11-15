@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { colourOf, formatTime, type Item } from '#lib/explore.ts';
 	import type { Person } from '#lib/trip.ts';
+	import TweetLink from './TweetLink.svelte';
 
 	let {
 		item,
@@ -45,7 +46,12 @@
 				<footer>{people.find((person) => person.id === item.note.personId)?.name}</footer>
 			</blockquote>
 		{/if}
-		<figcaption>{formatTime(item.time, item.timeZone)}</figcaption>
+		<figcaption>
+			{formatTime(item.time, item.timeZone)}
+			{#if item.kind === 'note' && item.note.tweetId}
+				· <TweetLink id={item.note.tweetId} />
+			{/if}
+		</figcaption>
 	</figure>
 	<button class="step previous" aria-label="Previous" onclick={() => onstep(-1)}>‹</button>
 	<button class="step next" aria-label="Next" onclick={() => onstep(1)}>›</button>
