@@ -6,8 +6,19 @@
 	let {
 		people,
 		photos,
-		selected
-	}: { people: Person[]; photos: Photo[]; selected: SvelteSet<number> } = $props();
+		selected,
+		matchAll = $bindable(false)
+	}: {
+		people: Person[];
+		photos: Photo[];
+		selected: SvelteSet<number>;
+		matchAll?: boolean; // only photos with all of those picked, not any of them
+	} = $props();
+
+	// Picking a second person again starts from photos of any of them.
+	$effect(() => {
+		if (selected.size < 2) matchAll = false;
+	});
 
 	const ranked = $derived.by(() => {
 		const counts: Record<number, number> = {};
@@ -36,6 +47,12 @@
 <div class="faces" role="group" aria-label="Show photos of">
 	{#if selected.size}
 		<button class="clear" onclick={() => selected.clear()}>Show everyone</button>
+	{/if}
+	{#if selected.size > 1}
+		<span class="match" role="group" aria-label="Photos with">
+			<button aria-pressed={!matchAll} onclick={() => (matchAll = false)}>Any</button>
+			<button aria-pressed={matchAll} onclick={() => (matchAll = true)}>All</button>
+		</span>
 	{/if}
 	{#each ranked as { person, count } (person.id)}
 		<button
@@ -100,6 +117,29 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+	}
+
+	.match {
+		display: flex;
+		flex: none;
+		overflow: hidden;
+		border-radius: 4px;
+	}
+
+	.match button {
+		padding: 4px 8px;
+		border: 0;
+		background: #222;
+		color: #999;
+		font:
+			12px system-ui,
+			sans-serif;
+		cursor: pointer;
+	}
+
+	.match button[aria-pressed='true'] {
+		background: #555;
+		color: #fff;
 	}
 
 	.clear {

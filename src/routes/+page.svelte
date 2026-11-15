@@ -18,14 +18,18 @@
 	const LINK_AFTER_MS = 150;
 
 	const everything = $derived(itemsOf(data.photos, data.notes));
-	// With anyone picked, only photos of any of them, and notes they wrote, are shown.
+	// With anyone picked, only photos of any of them (or all of them), and notes
+	// any of them wrote, are shown.
 	const picked = new SvelteSet<number>();
+	let matchAll = $state(false);
 	const items = $derived(
 		picked.size === 0
 			? everything
 			: everything.filter((item) =>
 					item.kind === 'photo'
-						? item.photo.pictured.some((id) => picked.has(id))
+						? matchAll && picked.size > 1
+							? [...picked].every((id) => item.photo.pictured.includes(id))
+							: item.photo.pictured.some((id) => picked.has(id))
 						: item.note.personId !== null && picked.has(item.note.personId)
 				)
 	);
@@ -108,7 +112,7 @@
 			<CurrentItem {items} people={data.people} {moment} immichUrl={data.immichUrl} onopen={show} />
 		</div>
 		<div class="faces">
-			<FaceFilter people={data.people} photos={data.photos} selected={picked} />
+			<FaceFilter people={data.people} photos={data.photos} selected={picked} bind:matchAll />
 		</div>
 		<div class="gallery">
 			<Gallery
