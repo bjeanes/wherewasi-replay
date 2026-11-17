@@ -110,7 +110,7 @@ const SAME_SECOND_MS = 2000; // give or take this
 // lost its camera details. An edited copy may carry a short suffix, as in
 // `IMG_0659_2`. Re-exported copies can also lose their timezone, which shifts
 // the time by whole quarter hours but leaves the seconds alone.
-function duplicateGroups(assets: AssetResponseDto[]): AssetResponseDto[][] {
+export function duplicateGroups(assets: AssetResponseDto[]): AssetResponseDto[][] {
 	const parent = new Map(assets.map((asset) => [asset, asset]));
 	const cameras = new Map(
 		assets.map((asset) => [asset, new Set(asset.exifInfo?.model ? [asset.exifInfo.model] : [])])
@@ -172,7 +172,7 @@ function duplicateGroups(assets: AssetResponseDto[]): AssetResponseDto[][] {
 	return [...groups.values()];
 }
 
-function cameraName(
+export function cameraName(
 	fileName: string
 ): { base: string; extension: string; edited: boolean } | undefined {
 	const match = /^(.*\d{3,})(_\d{1,2})?\.([^.]+)$/.exec(fileName);

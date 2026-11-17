@@ -137,7 +137,7 @@ function choose(
 // A camera writes both times when it takes a photo. Editing or exporting a copy
 // later rewrites the modify date. Since Immich doesn't read the two in the same
 // timezone, they're only compared to within a day.
-function untouched(asset: AssetResponseDto): boolean {
+export function untouched(asset: AssetResponseDto): boolean {
 	const modified = Date.parse(asset.exifInfo?.modifyDate ?? '');
 	const taken = Date.parse(asset.exifInfo?.dateTimeOriginal ?? '');
 	return Math.abs(modified - taken) < DAY_MS;

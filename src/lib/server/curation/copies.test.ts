@@ -5,6 +5,7 @@ import type { AssetResponseDto, BulkIdResponseDto } from '@immich/sdk';
 import { describe, expect, it } from 'vitest';
 import {
 	loadCopiesPlan,
+	planMissedCopies,
 	planPartnerCopies,
 	readCopiesJournal,
 	trashCopies,
@@ -17,6 +18,8 @@ function asset(id: string, ownerId: string, overrides: Partial<AssetResponseDto>
 		id,
 		ownerId,
 		checksum: id.replace(/^(mine|theirs)-/, ''),
+		width: 3968,
+		height: 2232,
 		isFavorite: false,
 		people: [],
 		exifInfo: {},
@@ -45,6 +48,7 @@ describe('planPartnerCopies', () => {
 				assetId: 'mine-a',
 				checksum: 'a',
 				replacement: 'theirs-a',
+				replacementChecksum: 'a',
 				albums: ['album'],
 				reason: 'the same file as a partner has'
 			}
@@ -56,7 +60,7 @@ describe('planPartnerCopies', () => {
 		[
 			'a face only my copy is tagged with',
 			{ people: [remy] as AssetResponseDto['people'] },
-			"the partner's copy isn't tagged with Remy Example"
+			"the copy it keeps isn't tagged with Remy Example"
 		],
 		['my copy being a favourite', { isFavorite: true }, "it's a favourite"],
 		[
@@ -101,6 +105,172 @@ describe('planPartnerCopies', () => {
 	});
 });
 
+const ORIGINAL = {
+	type: 'IMAGE',
+	originalMimeType: 'image/jpeg',
+	fileCreatedAt: '2010-04-10T12:00:00.000Z',
+	width: 3968,
+	height: 2232,
+	exifInfo: {
+		model: 'DMC-LX3',
+		fileSizeInByte: 1_500_000,
+		dateTimeOriginal: '2010-04-10T12:00:00+00:00',
+		modifyDate: '2010-04-10T17:00:00+00:00'
+	}
+} as Partial<AssetResponseDto>;
+
+// Google's copy, an hour out in its guess at the timezone.
+function googleCopy(of: Partial<AssetResponseDto>): Partial<AssetResponseDto> {
+	return {
+		...of,
+		fileCreatedAt: '2010-04-10T01:00:00.000Z',
+		exifInfo: {
+			...of.exifInfo,
+			fileSizeInByte: 400_000,
+			dateTimeOriginal: '2010-04-10T01:00:00+00:00',
+			timeZone: 'UTC+10',
+			modifyDate: '2021-06-25T10:49:51+00:00'
+		}
+	};
+}
+
+describe('planMissedCopies', () => {
+	const named = (name: string, of = ORIGINAL) => ({ ...of, originalFileName: name });
+
+	it("replaces my copy with the camera's original, mine or a partner's", () => {
+		const plan = planMissedCopies(
+			'p',
+			[theirs('original', named('P1030104.JPG')), mine('copy', googleCopy(named('P1030104.JPG')))],
+			'me',
+			new Map([['mine-copy', ['album']]])
+		);
+
+		expect(plan.replacements).toEqual([
+			{
+				assetId: 'mine-copy',
+				checksum: 'copy',
+				replacement: 'theirs-original',
+				replacementChecksum: 'original',
+				albums: ['album'],
+				reason: "a copy of the camera's original"
+			}
+		]);
+	});
+
+	it("keeps a partner's copies and originals", () => {
+		const plan = planMissedCopies(
+			'p',
+			[mine('original', named('P1030104.JPG')), theirs('copy', googleCopy(named('P1030104.JPG')))],
+			'me',
+			new Map()
+		);
+
+		expect(plan).toEqual({ name: 'p', replacements: [], setAside: [] });
+	});
+
+	it('picks the original of the same type, when the camera saved RAW and JPEG', () => {
+		const plan = planMissedCopies(
+			'p',
+			[
+				mine('raw', {
+					...named('P1030104.RW2'),
+					originalMimeType: 'image/x-panasonic-rw2',
+					exifInfo: { ...ORIGINAL.exifInfo, fileSizeInByte: 12_000_000 }
+				}),
+				mine('jpeg', named('P1030104.JPG')),
+				mine('copy', googleCopy(named('P1030104.JPG')))
+			],
+			'me',
+			new Map()
+		);
+
+		expect(plan.replacements.map(({ replacement }) => replacement)).toEqual(['mine-jpeg']);
+	});
+
+	it('only replaces a copy with an original of the same name', () => {
+		const plan = planMissedCopies(
+			'p',
+			[
+				mine('shot', { ...named('P1030104.JPG'), duplicateId: 'similar' }),
+				mine('other-shot', {
+					...googleCopy(named('P1030106.JPG')),
+					duplicateId: 'similar'
+				})
+			],
+			'me',
+			new Map()
+		);
+
+		expect(plan.replacements).toEqual([]);
+		expect(plan.setAside.map(({ reason }) => reason)).toEqual([
+			"there isn't an original with the same name"
+		]);
+	});
+
+	it("leaves a file Immich hasn't read the dates of yet", () => {
+		const unread = googleCopy(named('P1030104.JPG'));
+		const plan = planMissedCopies(
+			'p',
+			[
+				mine('original', named('P1030104.JPG')),
+				mine('unread', { ...unread, exifInfo: { ...unread.exifInfo, modifyDate: null } })
+			],
+			'me',
+			new Map()
+		);
+
+		expect(plan).toEqual({ name: 'p', replacements: [], setAside: [] });
+	});
+
+	it('sets aside a copy when two different originals have its name', () => {
+		const plan = planMissedCopies(
+			'p',
+			[
+				mine('original', { ...named('P1030104.JPG'), duplicateId: 'd' }),
+				theirs('other-camera', { ...named('P1030104.JPG'), duplicateId: 'd' }),
+				mine('copy', googleCopy(named('P1030104.JPG')))
+			],
+			'me',
+			new Map()
+		);
+
+		expect(plan.setAside.map(({ reason }) => reason)).toEqual([
+			'more than one original has the same name'
+		]);
+	});
+
+	it.each([
+		[
+			'a location the original lacks',
+			{ latitude: 48.85, longitude: 2.35 },
+			'it has a different location'
+		],
+		['more pixels', { width: 4000 }, 'it has more pixels']
+	])('sets aside a copy with %s', (_, extra, reason) => {
+		const copy = googleCopy(named('P1030104.JPG'));
+		const { latitude, longitude, width } = extra as {
+			latitude?: number;
+			longitude?: number;
+			width?: number;
+		};
+		const plan = planMissedCopies(
+			'p',
+			[
+				mine('original', named('P1030104.JPG')),
+				mine('copy', {
+					...copy,
+					width: width ?? copy.width,
+					exifInfo: { ...copy.exifInfo, latitude, longitude }
+				})
+			],
+			'me',
+			new Map()
+		);
+
+		expect(plan.setAside.map((aside) => aside.reason)).toEqual([reason]);
+	});
+});
+
 const assets = [mine('a'), theirs('a'), mine('b'), theirs('b')];
 const planned = new Map([
 	['mine-a', ['album']],
@@ -115,6 +285,9 @@ function fakeStore(
 	const added: { albumId: string; ids: string[] }[] = [];
 	const trashed: string[][] = [];
 	const store: CopiesStore = {
+		async owner() {
+			return 'me';
+		},
 		async assets() {
 			return current;
 		},
@@ -203,6 +376,30 @@ describe('trashCopies', () => {
 		expect([...undoCopies(readCopiesJournal(path)).removeFromAlbums.values()].flat()).toEqual([]);
 	});
 
+	it("skips a copy that isn't mine", async () => {
+		const { store, trashed } = fakeStore(assets);
+		store.owner = async () => 'someone else';
+
+		const outcome = await trashCopies(plan, store, { journalPath: journalPath(), write: true });
+
+		expect(trashed).toEqual([]);
+		expect(outcome.drifted).toHaveLength(2);
+	});
+
+	it('skips a copy whose replacement is no longer the same file', async () => {
+		const { store, trashed } = fakeStore([
+			mine('a'),
+			theirs('a', { checksum: 'edited' }),
+			mine('b'),
+			theirs('b')
+		]);
+
+		const outcome = await trashCopies(plan, store, { journalPath: journalPath(), write: true });
+
+		expect(trashed).toEqual([['mine-b']]);
+		expect(outcome.drifted.map(({ assetId }) => assetId)).toEqual(['mine-a']);
+	});
+
 	it('skips a copy that has changed or lost its replacement since the plan was made', async () => {
 		const { store, trashed } = fakeStore([
 			mine('a', { checksum: 'edited' }),
@@ -263,17 +460,23 @@ describe('loadCopiesPlan', () => {
 		assetId: 'mine-a',
 		checksum: 'a',
 		replacement: 'theirs-a',
+		replacementChecksum: 'a',
 		albums: [],
 		reason: ''
 	};
 
 	it.each([
-		['no checksum', { ...replacement, checksum: undefined }],
-		['no albums', { ...replacement, albums: undefined }],
-		['itself as its replacement', { ...replacement, replacement: 'mine-a' }]
-	])('rejects a replacement with %s', (_, invalid) => {
+		['no checksum', [{ ...replacement, checksum: undefined }]],
+		["no replacement's checksum", [{ ...replacement, replacementChecksum: undefined }]],
+		['no albums', [{ ...replacement, albums: undefined }]],
+		['itself as its replacement', [{ ...replacement, replacement: 'mine-a' }]],
+		[
+			'a replacement the plan also trashes',
+			[replacement, { ...replacement, assetId: 'theirs-a', replacement: 'other' }]
+		]
+	])('rejects a plan with %s', (_, replacements) => {
 		const path = journalPath();
-		writeFileSync(path, JSON.stringify({ name: 'p', replacements: [invalid], setAside: [] }));
+		writeFileSync(path, JSON.stringify({ name: 'p', replacements, setAside: [] }));
 
 		expect(() => loadCopiesPlan(path)).toThrow();
 	});

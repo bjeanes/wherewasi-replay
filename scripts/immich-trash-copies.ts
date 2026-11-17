@@ -4,6 +4,7 @@ import { loadCopiesPlan, trashCopies } from '../src/lib/server/curation/copies.t
 import {
 	connectImmich,
 	immichCopies,
+	myUserId,
 	searchTripAssets,
 	tripAlbums
 } from '../src/lib/server/immich/client.ts';
@@ -26,7 +27,12 @@ let outcome;
 try {
 	outcome = await trashCopies(
 		plan,
-		{ ...immichCopies, assets: () => searchTripAssets(trip), albums: () => tripAlbums(trip) },
+		{
+			...immichCopies,
+			owner: myUserId,
+			assets: () => searchTripAssets(trip),
+			albums: () => tripAlbums(trip)
+		},
 		{ journalPath, write }
 	);
 } catch (error) {

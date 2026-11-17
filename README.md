@@ -172,6 +172,33 @@ Planning needs an API key with `asset.read`, `album.read` and `user.read`.
 Trashing also needs `albumAsset.create` and `asset.delete`, and restoring
 needs `asset.delete` and `albumAsset.delete`.
 
+### Copies Immich missed
+
+Immich doesn't match every copy as a duplicate. The app matches more of
+them, by the camera's file name and a time that differs by a whole
+timezone (see `duplicateGroups`). This plan uses the app's matching, and
+trashes the same way as for a partner's copies.
+
+```sh
+npm run immich:plan-missed-copies                     # writes a plan, lists what it set aside
+npm run immich:trash-copies -- plan.json              # dry run
+npm run immich:trash-copies -- plan.json --write
+npm run immich:restore-copies -- journal.jsonl --write
+```
+
+It only trashes your own copies, which are the files modified more than a
+day after they were taken. If Immich hasn't read a file's dates yet, the
+plan leaves it alone. Each copy is replaced with the camera's original of
+the same name, preferring one of the same file type, which may be yours or
+a partner's. The plan sets aside the same things as for a partner's
+copies, with two differences:
+
+- It doesn't compare times, since a copy that lost its timezone is
+  expected to be hours out. It only compares locations if the copy has
+  one.
+- It also sets aside a copy without exactly one original of its name and
+  type, or where Immich doesn't know the size of both.
+
 ## Uploading the old app's photos
 
 Some photos only survive in the old app, which kept them on S3. Since they
