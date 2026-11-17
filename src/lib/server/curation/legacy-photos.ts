@@ -85,7 +85,7 @@ ${fields.map((field) => `   ${field}`).join('\n')}
 `;
 }
 
-function localTime(time: number, timeZone: string): string {
+export function localTime(time: number, timeZone: string): string {
 	const offset = offsetMs(timeZone, time);
 	const local = new Date(time + offset).toISOString().slice(0, 19);
 	const minutes = Math.abs(offset) / 60_000;

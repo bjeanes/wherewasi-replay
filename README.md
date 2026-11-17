@@ -199,6 +199,29 @@ copies, with two differences:
 - It also sets aside a copy without exactly one original of its name and
   type, or where Immich doesn't know the size of both.
 
+### A camera's clock
+
+A camera that doesn't record a timezone writes its clock's time, which
+Immich reads as UTC. If that clock was on another timezone, every photo is
+off by the same number of hours.
+
+```sh
+npm run immich:plan-camera-clock -- DMC-LX3 10        # its clock was 10 hours ahead of UTC
+npm run immich:apply -- plan.json --write
+```
+
+The plan corrects that camera's photos in your library, giving each the
+time and timezone where it was taken. It finds where each photo was taken
+from the trip's track in the database, so sync it first. It leaves alone
+any photo that has a timezone. To correct a partner's photos, run it with
+their API key.
+
+Since the photos had no timezone before, `immich:revert` can't undo the
+plan (see above). The plan keeps each photo's original time.
+
+Planning needs an API key with `asset.read` and `user.read`. Applying also
+needs `asset.update`.
+
 ## Uploading the old app's photos
 
 Some photos only survive in the old app, which kept them on S3. Since they
