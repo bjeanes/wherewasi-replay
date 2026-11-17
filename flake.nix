@@ -69,12 +69,18 @@
           image = pkgs.dockerTools.buildLayeredImage {
             name = "wherewasi";
             tag = "latest";
-            contents = [ wherewasi ];
+            # nixpkgs builds Node to use OpenSSL's certificate store, rather
+            # than its own copy, so the image needs one.
+            contents = [ wherewasi pkgs.cacert ];
             # SQLite needs somewhere to put temporary files.
             extraCommands = "mkdir -m 1777 tmp";
             config = {
               Cmd = [ "/bin/wherewasi" ];
-              Env = [ "NODE_ENV=production" ];
+              Env = [
+                "NODE_ENV=production"
+                # OpenSSL looks for ca-certificates.crt, which cacert doesn't have.
+                "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+              ];
               ExposedPorts."3000/tcp" = { };
             };
           };
