@@ -26,6 +26,9 @@
 		"immich:plan-duplicates": "node --env-file-if-exists=.env scripts/immich-plan-duplicates.ts",
 		"immich:resolve-duplicates": "node --env-file-if-exists=.env scripts/immich-resolve-duplicates.ts",
 		"immich:restore-duplicates": "node --env-file-if-exists=.env scripts/immich-restore-duplicates.ts",
+		"immich:plan-partner-copies": "node --env-file-if-exists=.env scripts/immich-plan-partner-copies.ts",
+		"immich:trash-copies": "node --env-file-if-exists=.env scripts/immich-trash-copies.ts",
+		"immich:restore-copies": "node --env-file-if-exists=.env scripts/immich-restore-copies.ts",
 		"stage:legacy-photos": "node --env-file-if-exists=.env scripts/stage-legacy-photos.ts"
 	},
 	"devDependencies": {

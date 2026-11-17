@@ -138,6 +138,40 @@ Planning needs an API key with `asset.read` and `duplicate.read`. Resolving
 also needs `duplicate.delete` and `asset.delete`, and restoring needs
 `asset.delete`.
 
+### A partner's copies
+
+Partner sharing in Google Photos can copy a partner's photos into your own
+library. If the partner has their own copy in Immich, you see both. Since
+Immich only looks for duplicates within one person's library, it doesn't
+group them. The plan only sees the partner's photos if their partner
+sharing shows them in your timeline.
+
+```sh
+npm run immich:plan-partner-copies                    # writes a plan, lists what it set aside
+npm run immich:trash-copies -- plan.json              # dry run
+npm run immich:trash-copies -- plan.json --write
+npm run immich:restore-copies -- journal.jsonl --write
+```
+
+The plan covers each photo in the trip that is the same file as one a
+partner has. Running it adds the partner's copy to each of your albums
+that has yours, then trashes yours. If Immich won't add the partner's copy
+to one of those albums, yours is kept. The partner's copy then stays in
+the albums it was added to, alongside yours, until you restore from the
+journal. The plan sets aside any copy of yours that has something the
+partner's lacks, such as a named face, a favourite, a description, a
+rating, a different time or location, an edit, a live photo or tags.
+
+As with duplicates, Immich deletes your copies outright if the trash is
+turned off. Restoring brings them back out of the trash, and takes the
+partner's copies back out of the albums they were added to. If the trash
+has been emptied since, restoring would leave those albums with neither
+copy.
+
+Planning needs an API key with `asset.read`, `album.read` and `user.read`.
+Trashing also needs `albumAsset.create` and `asset.delete`, and restoring
+needs `asset.delete` and `albumAsset.delete`.
+
 ## Uploading the old app's photos
 
 Some photos only survive in the old app, which kept them on S3. Since they

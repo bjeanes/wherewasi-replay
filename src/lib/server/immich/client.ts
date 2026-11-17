@@ -1,8 +1,13 @@
 import {
+	addAssetsToAlbum,
+	deleteAssets,
+	getAllAlbums,
 	getAssetDuplicates,
 	getAssetInfo,
+	getMyUser,
 	init,
 	isHttpError,
+	removeAssetFromAlbum,
 	resolveDuplicates,
 	restoreAssets,
 	searchAssets,
@@ -38,7 +43,10 @@ export async function withRetries<T>(
 const SEARCH_PADDING_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 200;
 
-export async function searchTripAssets(trip: Trip): Promise<AssetResponseDto[]> {
+export async function searchTripAssets(
+	trip: Trip,
+	{ albumIds }: { albumIds?: string[] } = {}
+): Promise<AssetResponseDto[]> {
 	// Pages can shift while assets are being added, repeating some across pages.
 	const assets = new Map<string, AssetResponseDto>();
 	let page: number | null = 1;
@@ -50,6 +58,7 @@ export async function searchTripAssets(trip: Trip): Promise<AssetResponseDto[]> 
 				metadataSearchDto: {
 					takenAfter: new Date(trip.start.valueOf() - SEARCH_PADDING_MS).toISOString(),
 					takenBefore: new Date(trip.end.valueOf() + SEARCH_PADDING_MS).toISOString(),
+					albumIds,
 					withExif: true,
 					withPeople: true,
 					size: PAGE_SIZE,
@@ -84,3 +93,24 @@ export const immichDuplicates = {
 		resolveDuplicates({ duplicateResolveDto: { groups } }),
 	restore: (ids: string[]) => restoreAssets({ bulkIdsDto: { ids } })
 };
+
+// Not retried, since a request that was cut off may have gone through.
+export const immichCopies = {
+	addToAlbum: (id: string, ids: string[]) => addAssetsToAlbum({ id, bulkIdsDto: { ids } }),
+	trash: (ids: string[]) => deleteAssets({ assetBulkDeleteDto: { ids, force: false } }),
+	removeFromAlbum: (id: string, ids: string[]) => removeAssetFromAlbum({ id, bulkIdsDto: { ids } }),
+	restore: (ids: string[]) => restoreAssets({ bulkIdsDto: { ids } })
+};
+
+export const myUserId = async () => (await withRetries(() => getMyUser())).id;
+
+// Maps each of the trip's assets to the albums it's in.
+export async function tripAlbums(trip: Trip): Promise<Map<string, string[]>> {
+	const albums = new Map<string, string[]>();
+	for (const album of await withRetries(() => getAllAlbums({}))) {
+		for (const asset of await searchTripAssets(trip, { albumIds: [album.id] })) {
+			albums.set(asset.id, [...(albums.get(asset.id) ?? []), album.id]);
+		}
+	}
+	return albums;
+}
