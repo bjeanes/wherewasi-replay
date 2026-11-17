@@ -1,11 +1,15 @@
 import {
+	getAssetDuplicates,
 	getAssetInfo,
 	init,
 	isHttpError,
+	resolveDuplicates,
+	restoreAssets,
 	searchAssets,
 	updateAssets,
 	type AssetBulkUpdateDto,
-	type AssetResponseDto
+	type AssetResponseDto,
+	type DuplicateResolveGroupDto
 } from '@immich/sdk';
 import type { Trip } from '../trip.ts';
 
@@ -71,4 +75,12 @@ export const immichAssets = {
 	get: (id: string) => withRetries(() => getAssetInfo({ id })),
 	update: (id: string, update: AssetUpdate) =>
 		withRetries(() => updateAssets({ assetBulkUpdateDto: { ...update, ids: [id] } }))
+};
+
+export const immichDuplicates = {
+	groups: () => withRetries(() => getAssetDuplicates()),
+	// Not retried, since a resolve that was cut off may have gone through.
+	resolve: (groups: DuplicateResolveGroupDto[]) =>
+		resolveDuplicates({ duplicateResolveDto: { groups } }),
+	restore: (ids: string[]) => restoreAssets({ bulkIdsDto: { ids } })
 };

@@ -99,6 +99,45 @@ undo one of those, look up the original value in the snapshot.
 Snapshots need an API key with `asset.read`. Applying and reverting also need
 `asset.update`.
 
+### Duplicates
+
+Immich groups photos it thinks are duplicates, and suggests which one to keep.
+It usually picks the largest file. For the trip, that's mostly right, since the
+other copies are smaller re-saves and exports. However, sometimes a later
+re-save is larger than the camera's original. So, the plan prefers the
+original, which is the file whose modify date is still the day it was taken.
+
+```sh
+npm run immich:plan-duplicates                         # writes a plan, lists what it set aside
+npm run immich:resolve-duplicates -- plan.json         # dry run
+npm run immich:resolve-duplicates -- plan.json --write
+npm run immich:restore-duplicates -- journal.jsonl --write
+```
+
+The plan only covers groups whose every photo is in the trip. It sets aside
+any group it can't decide safely, with a link to each photo, for you to
+resolve in Immich by hand. For example:
+
+- a RAW and a JPEG that the camera saved together;
+- similar shots, taken moments apart;
+- a copy with more pixels than the one it would keep;
+- a copy with a different location, since Immich only copies a location
+  across when every copy agrees;
+- a copy tagged with someone the kept photo isn't, since Immich doesn't move
+  faces across;
+- a group where Immich's suggestion is unclear, or isn't the largest file
+  when none of them is the original.
+
+When Immich resolves a group, it trashes the other copies, or deletes them if
+the trash is turned off. It also copies their albums, favourites, ratings,
+descriptions and tags onto the kept photo. Restoring from the journal brings
+the copies back out of the trash, as long as the trash hasn't been emptied
+since. However, the kept photo keeps what was copied onto it.
+
+Planning needs an API key with `asset.read` and `duplicate.read`. Resolving
+also needs `duplicate.delete` and `asset.delete`, and restoring needs
+`asset.delete`.
+
 ## Uploading the old app's photos
 
 Some photos only survive in the old app, which kept them on S3. Since they

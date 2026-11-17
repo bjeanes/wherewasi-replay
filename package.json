@@ -23,6 +23,9 @@
 		"immich:snapshot": "node --env-file-if-exists=.env scripts/immich-snapshot.ts",
 		"immich:apply": "node --env-file-if-exists=.env scripts/immich-apply.ts",
 		"immich:revert": "node --env-file-if-exists=.env scripts/immich-revert.ts",
+		"immich:plan-duplicates": "node --env-file-if-exists=.env scripts/immich-plan-duplicates.ts",
+		"immich:resolve-duplicates": "node --env-file-if-exists=.env scripts/immich-resolve-duplicates.ts",
+		"immich:restore-duplicates": "node --env-file-if-exists=.env scripts/immich-restore-duplicates.ts",
 		"stage:legacy-photos": "node --env-file-if-exists=.env scripts/stage-legacy-photos.ts"
 	},
 	"devDependencies": {
