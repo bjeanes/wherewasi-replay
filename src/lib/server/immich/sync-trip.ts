@@ -11,5 +11,5 @@ export async function syncTrip(
 ): Promise<SyncReport> {
 	connectImmich(immich.url, immich.apiKey);
 	const [people, assets] = await Promise.all([listPeople(), searchTripAssets(trip)]);
-	return syncImmich(db, { people, assets, clockOffsets: trip.cameraClockOffsets });
+	return syncImmich(db, { people, assets });
 }

@@ -12,7 +12,6 @@ const trip: Trip = {
 	name: 'Test trip',
 	start: new Date('2010-03-20T00:00:00Z'),
 	end: new Date('2010-06-06T00:00:00Z'),
-	cameraClockOffsets: new Map(),
 	legacy: {
 		users: new Map([
 			[1, 'Bo'],

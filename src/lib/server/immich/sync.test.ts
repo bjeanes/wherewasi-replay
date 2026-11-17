@@ -400,29 +400,4 @@ describe('syncImmich', () => {
 			file_name: 'wherewasi-529.jpg'
 		});
 	});
-
-	it('corrects the times of photos from a camera with a wrong clock and no timezone', () => {
-		const db = openDatabase(':memory:');
-		const lx3 = (id: string, timeZone: string | null) =>
-			asset(id, {
-				fileCreatedAt: '2010-03-21T06:49:04.000Z',
-				exifInfo: { fileSizeInByte: 1000, model: 'DMC-LX3', timeZone }
-			});
-
-		syncImmich(db, {
-			people: [],
-			assets: [lx3('clock-wrong', null), lx3('knew-its-zone', 'Europe/London')],
-			clockOffsets: new Map([['DMC-LX3', -10]])
-		});
-
-		expect(
-			db
-				.prepare('SELECT id, taken_at FROM photos ORDER BY id')
-				.all()
-				.map(({ id, taken_at }) => ({ id, takenAt: new Date(taken_at as number).toISOString() }))
-		).toEqual([
-			{ id: 'clock-wrong', takenAt: '2010-03-20T20:49:04.000Z' },
-			{ id: 'knew-its-zone', takenAt: '2010-03-21T06:49:04.000Z' }
-		]);
-	});
 });

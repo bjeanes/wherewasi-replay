@@ -8,8 +8,5 @@
 			"3": "Sam Example"
 		},
 		"excludePointIds": [497, 498]
-	},
-	"cameraClockOffsets": {
-		"DMC-LX3": -10
 	}
 }

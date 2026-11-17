@@ -30,15 +30,7 @@ const MERGE_MIN_PHOTOS = 3; // and at least this many
 
 export function syncImmich(
 	db: DatabaseSync,
-	{
-		people,
-		assets,
-		clockOffsets = new Map()
-	}: {
-		people: ImmichPerson[];
-		assets: AssetResponseDto[];
-		clockOffsets?: Map<string, number>;
-	}
+	{ people, assets }: { people: ImmichPerson[]; assets: AssetResponseDto[] }
 ): SyncReport {
 	const { photos, duplicatesSkipped } = choosePhotos(assets);
 	if (photos.length === 0 && db.prepare('SELECT 1 FROM photos LIMIT 1').get()) {
@@ -49,12 +41,7 @@ export function syncImmich(
 
 	return transaction(db, () => {
 		const report = syncPeople(db, people, photos);
-		const photosRemoved = syncPhotos(
-			db,
-			photos,
-			new Set(people.map((person) => person.id)),
-			clockOffsets
-		);
+		const photosRemoved = syncPhotos(db, photos, new Set(people.map((person) => person.id)));
 		report.peopleRemoved = removeUnreferencedPeople(db);
 		return { ...report, photos: photos.length, duplicatesSkipped, photosRemoved };
 	});
@@ -355,8 +342,7 @@ function removeUnreferencedPeople(db: DatabaseSync): number {
 function syncPhotos(
 	db: DatabaseSync,
 	photos: AssetResponseDto[],
-	stillInImmich: Set<string>,
-	clockOffsets: Map<string, number>
+	stillInImmich: Set<string>
 ): number {
 	const upsert = db.prepare(
 		`INSERT INTO photos
@@ -395,10 +381,7 @@ function syncPhotos(
 
 	for (const photo of photos) {
 		const exif = photo.exifInfo;
-		// Only photos without a timezone, since a camera that recorded one knew
-		// what time it was.
-		const offsetHours = exif?.timeZone ? 0 : (clockOffsets.get(exif?.model ?? '') ?? 0);
-		const takenAt = Date.parse(photo.fileCreatedAt) + offsetHours * 3_600_000;
+		const takenAt = Date.parse(photo.fileCreatedAt);
 		if (isNaN(takenAt)) throw new Error(`Photo ${photo.id} has an unreadable time`);
 		upsert.run(
 			photo.id,
