@@ -1,0 +1,54 @@
+name: Image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# Otherwise an older run could finish last and leave `latest` behind.
+concurrency:
+  group: image
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: cachix/install-nix-action@v31
+      - run: nix build .#image
+      - name: Push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          nix run --inputs-from . nixpkgs#skopeo -- copy
+          --dest-creds "$GITHUB_ACTOR:$TOKEN"
+          docker-archive:result
+          "docker://ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA-${{ matrix.arch }}"
+
+  # Joins the two architectures under the same tags, so a host pulls whichever
+  # it runs on.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Publish
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create \
+            -t "$image:latest" -t "$image:$GITHUB_SHA" \
+            "$image:$GITHUB_SHA-amd64" "$image:$GITHUB_SHA-arm64"

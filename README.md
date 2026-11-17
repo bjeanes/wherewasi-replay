@@ -127,3 +127,29 @@ upload them again. Then remove that tag and the `{immich-go}` session tag.
 
 The upload needs an API key that can also upload assets and create and apply
 tags.
+
+## Running it
+
+Each push to `main` publishes the container image to
+`ghcr.io/<owner>/<repo>`, tagged `latest` and with the commit, for both
+amd64 and arm64. GitHub may make the package private when it's first pushed.
+If so, make it public in the package's settings, or give the host a token to
+pull it with. `nix build .#image` builds the same image locally.
+
+The server needs `DATABASE_PATH`, `IMMICH_URL` and `IMMICH_API_KEY`. Paths
+should be absolute, and the database belongs on a volume. Two more are
+optional:
+
+- `TRIP_CONFIG` points at the trip file, mounted into the container. Without
+  it, the server doesn't sync from Immich on its own.
+- `MEDIA_CACHE_DIR` belongs on a volume too. It also keeps the list of place
+  names from download.geonames.org. Without it, the server downloads the list
+  again each time it starts.
+
+The server listens on `PORT` (3000 by default). Behind a proxy, set `ORIGIN`
+to the address people reach it at, such as `https://wherewasi.example.ts.net`,
+so that SvelteKit knows its public URL.
+
+The image doesn't include `pg_restore`. So, run the import where the dump is.
+Then copy the database across. From then on, the server keeps it up to date
+from Immich.
