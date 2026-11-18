@@ -43,10 +43,24 @@ export async function withRetries<T>(
 const SEARCH_PADDING_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 200;
 
-export async function searchTripAssets(
+export function searchTripAssets(
 	trip: Trip,
 	{ albumIds }: { albumIds?: string[] } = {}
 ): Promise<AssetResponseDto[]> {
+	return searchAssetsTaken({
+		takenAfter: new Date(trip.start.valueOf() - SEARCH_PADDING_MS),
+		takenBefore: new Date(trip.end.valueOf() + SEARCH_PADDING_MS),
+		albumIds
+	});
+}
+
+export async function searchAssetsTaken({
+	takenAfter,
+	takenBefore,
+	albumIds
+}: { takenAfter?: Date; takenBefore?: Date; albumIds?: string[] } = {}): Promise<
+	AssetResponseDto[]
+> {
 	// Pages can shift while assets are being added, repeating some across pages.
 	const assets = new Map<string, AssetResponseDto>();
 	let page: number | null = 1;
@@ -56,8 +70,8 @@ export async function searchTripAssets(
 		const { assets: results } = await withRetries(() =>
 			searchAssets({
 				metadataSearchDto: {
-					takenAfter: new Date(trip.start.valueOf() - SEARCH_PADDING_MS).toISOString(),
-					takenBefore: new Date(trip.end.valueOf() + SEARCH_PADDING_MS).toISOString(),
+					takenAfter: takenAfter?.toISOString(),
+					takenBefore: takenBefore?.toISOString(),
 					albumIds,
 					withExif: true,
 					withPeople: true,

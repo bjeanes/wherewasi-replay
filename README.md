@@ -109,17 +109,22 @@ original, which is the file whose modify date is still the day it was taken.
 
 ```sh
 npm run immich:plan-duplicates                         # writes a plan, lists what it set aside
+npm run immich:plan-duplicates -- 2010-03-01 2010-07-01  # only photos taken in that range
 npm run immich:resolve-duplicates -- plan.json         # dry run
 npm run immich:resolve-duplicates -- plan.json --write
 npm run immich:restore-duplicates -- journal.jsonl --write
 ```
 
-The plan only covers groups whose every photo is in the trip. It sets aside
-any group it can't decide safely, with a link to each photo, for you to
-resolve in Immich by hand. For example:
+The plan covers the whole library, or only the groups whose every photo was
+taken in the range you give. Given one date, it covers the photos taken from
+then on. It sets aside any group it can't decide safely,
+with a link to each photo, for you to resolve in Immich by hand. For example:
 
 - a RAW and a JPEG that the camera saved together;
-- similar shots, taken moments apart;
+- similar shots, such as burst frames, which Immich groups because they look
+  alike. The plan only treats a group as copies of one shot if its files are
+  identical, or if every photo has the same camera's file name and their
+  times are whole timezones apart, up to 26 hours;
 - a copy with more pixels than the one it would keep;
 - a copy with a different location, since Immich only copies a location
   across when every copy agrees;

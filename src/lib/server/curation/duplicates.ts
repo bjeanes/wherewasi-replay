@@ -5,6 +5,7 @@ import type {
 	DuplicateResolveGroupDto,
 	DuplicateResponseDto
 } from '@immich/sdk';
+import { cameraName, shiftedByZone } from '../immich/sync.ts';
 
 export interface Resolution {
 	duplicateId: string;
@@ -44,20 +45,22 @@ export interface DuplicateOutcome {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WIDEST_ZONE_GAP_MS = 26 * 60 * 60 * 1000; // from UTC-12 to UTC+14
+const NAMED_BY_THE_SECOND = /\d{8}_\d{6}$/; // such as IMG_20181206_114657
 const BATCH_SIZE = 50;
 
-// Only plans groups whose every member is in `tripAssets`, which also supplies
-// the faces that Immich leaves out of its duplicates.
+// Only plans groups whose every member is in `inScope`, which also supplies the
+// faces that Immich leaves out of its duplicates.
 export function planDuplicates(
 	name: string,
 	groups: DuplicateResponseDto[],
-	tripAssets: AssetResponseDto[]
+	inScope: AssetResponseDto[]
 ): DuplicatePlan {
-	const inTrip = new Map(tripAssets.map((asset) => [asset.id, asset]));
+	const byId = new Map(inScope.map((asset) => [asset.id, asset]));
 	const plan: DuplicatePlan = { name, resolutions: [], setAside: [] };
 
 	for (const group of groups) {
-		const assets = group.assets.map((asset) => inTrip.get(asset.id));
+		const assets = group.assets.map((asset) => byId.get(asset.id));
 		if (!assets.every((asset) => asset !== undefined)) continue;
 
 		const choice = choose(assets, group.suggestedKeepAssetIds);
@@ -87,6 +90,7 @@ function choose(
 	if (new Set(assets.map((asset) => asset.originalMimeType)).size > 1) {
 		return { setAside: 'the camera saved both RAW and JPEG' };
 	}
+	if (!sameShot(assets)) return { setAside: 'possibly different shots' };
 	const originals = assets.filter(untouched);
 	let keep: AssetResponseDto;
 	let reason: string;
@@ -132,6 +136,24 @@ function choose(
 	}
 
 	return { keep, reason };
+}
+
+// Immich groups photos by how they look, which also groups burst frames and
+// shots taken moments apart. Copies of one shot keep the camera's file name.
+// Their times can differ by whole timezones. Since each copy may have been read
+// in the wrong zone, the gap can be as wide as from UTC-12 to UTC+14.
+function sameShot(assets: AssetResponseDto[]): boolean {
+	if (new Set(assets.map((asset) => asset.checksum)).size === 1) return true;
+	const names = assets.map((asset) => cameraName(asset.originalFileName));
+	if (names.some((name) => name === undefined || name.base !== names[0]!.base)) return false;
+	// A phone that names photos by the second adds `_1` to another shot in the
+	// same second. Otherwise, the suffix comes from software that copied the file.
+	if (names.some((name) => name!.edited && NAMED_BY_THE_SECOND.test(name!.base))) return false;
+	const models = new Set(assets.flatMap((asset) => asset.exifInfo?.model ?? []));
+	if (models.size > 1) return false;
+	return assets.every((a) =>
+		assets.every((b) => shiftedByZone(a, b, WIDEST_ZONE_GAP_MS) !== undefined)
+	);
 }
 
 // A camera writes both times when it takes a photo. Editing or exporting a copy

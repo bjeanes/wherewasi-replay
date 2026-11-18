@@ -26,6 +26,8 @@ function asset(id: string, overrides: Partial<AssetResponseDto> = {}): AssetResp
 		id,
 		type: 'IMAGE',
 		checksum: id,
+		originalFileName: 'P1000001.JPG',
+		fileCreatedAt: TAKEN,
 		width: 3968,
 		height: 2232,
 		people: [],
@@ -173,7 +175,74 @@ describe('planDuplicates', () => {
 		expect(plan([group('d', [asset('original'), other], ['original'])]).setAside).toEqual([]);
 	});
 
-	it('leaves out groups with a member outside the trip', () => {
+	it.each([
+		['burst frames', { originalFileName: 'P1000002.JPG' }],
+		['a file name from another app', { originalFileName: 'Photo 1.jpg' }],
+		['the same name, at a different time', { fileCreatedAt: '2010-04-10T12:00:30+00:00' }],
+		['the same name, more than 26 hours apart', { fileCreatedAt: '2010-04-11T15:00:00+00:00' }],
+		['another camera', { exifInfo: { model: 'iPhone 3GS' } }]
+	] satisfies [string, Partial<AssetResponseDto>][])(
+		'sets aside possibly different shots: %s',
+		(_, other) => {
+			const original = asset('original', { exifInfo: { model: 'DMC-LX3' } });
+			const groups = [group('d', [original, copy('copy', other)], ['original'])];
+
+			expect(plan(groups).setAside.map((aside) => aside.reason)).toEqual([
+				'possibly different shots'
+			]);
+		}
+	);
+
+	it('treats copies whole timezones apart as one shot, up to 26 hours', () => {
+		const copied = copy('copy', {
+			originalFileName: 'P1000001_2.jpg',
+			fileCreatedAt: '2010-04-11T04:00:00+00:00'
+		});
+
+		expect(plan([group('d', [asset('original'), copied], ['original'])]).setAside).toEqual([]);
+	});
+
+	it('sets aside another shot in the same second from a phone that names photos by the second', () => {
+		const named = (id: string, originalFileName: string) =>
+			copy(id, { originalFileName, exifInfo: { model: 'Pixel' } });
+		const groups = [
+			group(
+				'd',
+				[named('a', 'IMG_20170201_175635.jpg'), named('b', 'IMG_20170201_175635_1.jpg')],
+				['a']
+			)
+		];
+
+		expect(plan(groups).setAside.map((aside) => aside.reason)).toEqual([
+			'possibly different shots'
+		]);
+	});
+
+	it('compares every pair of copies, not only with the first', () => {
+		const groups = [
+			group(
+				'd',
+				[
+					asset('original'),
+					copy('earlier', { fileCreatedAt: '2010-04-09T22:00:00+00:00' }),
+					copy('later', { fileCreatedAt: '2010-04-11T08:00:00+00:00' })
+				],
+				['original']
+			)
+		];
+
+		expect(plan(groups).setAside.map((aside) => aside.reason)).toEqual([
+			'possibly different shots'
+		]);
+	});
+
+	it('treats identical files as one shot, whatever their names', () => {
+		const same = copy('copy', { checksum: 'original', originalFileName: 'Photo 1.jpg' });
+
+		expect(plan([group('d', [asset('original'), same], ['original'])]).setAside).toEqual([]);
+	});
+
+	it('leaves out groups with a member outside the scope', () => {
 		const groups = [group('d', [asset('original'), copy('copy')], ['original'])];
 
 		const outside = planDuplicates('test', groups, [asset('original')]);

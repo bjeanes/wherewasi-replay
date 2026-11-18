@@ -173,9 +173,13 @@ export function cameraName(
 
 // How far apart two copies' times are, if the difference could only be a lost
 // timezone.
-function shiftedByZone(a: AssetResponseDto, b: AssetResponseDto): number | undefined {
+export function shiftedByZone(
+	a: AssetResponseDto,
+	b: AssetResponseDto,
+	furthestMs = LOST_ZONE_MS
+): number | undefined {
 	const difference = Math.abs(Date.parse(a.fileCreatedAt) - Date.parse(b.fileCreatedAt));
-	if (difference > LOST_ZONE_MS) return undefined;
+	if (!(difference <= furthestMs)) return undefined;
 	const offStep = difference % ZONE_STEP_MS;
 	if (Math.min(offStep, ZONE_STEP_MS - offStep) > SAME_SECOND_MS) return undefined;
 	return difference;
