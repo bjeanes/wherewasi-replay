@@ -45,7 +45,7 @@ export interface DuplicateOutcome {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WIDEST_ZONE_GAP_MS = 26 * 60 * 60 * 1000; // from UTC-12 to UTC+14
+export const WIDEST_ZONE_GAP_MS = 26 * 60 * 60 * 1000; // from UTC-12 to UTC+14
 const NAMED_BY_THE_SECOND = /\d{8}_\d{6}$/; // such as IMG_20181206_114657
 const BATCH_SIZE = 50;
 
@@ -83,14 +83,15 @@ export function planDuplicates(
 	return plan;
 }
 
-function choose(
+export function choose(
 	assets: AssetResponseDto[],
-	suggested: string[]
+	suggested: string[],
+	{ checkSameShot = true }: { checkSameShot?: boolean } = {}
 ): { keep: AssetResponseDto; reason: string } | { setAside: string } {
 	if (new Set(assets.map((asset) => asset.originalMimeType)).size > 1) {
 		return { setAside: 'the camera saved both RAW and JPEG' };
 	}
-	if (!sameShot(assets)) return { setAside: 'possibly different shots' };
+	if (checkSameShot && !sameShot(assets)) return { setAside: 'possibly different shots' };
 	const originals = assets.filter(untouched);
 	let keep: AssetResponseDto;
 	let reason: string;

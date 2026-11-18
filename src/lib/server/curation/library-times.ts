@@ -351,7 +351,7 @@ function changeFor(photo: Evidence): Change | undefined {
 	};
 }
 
-function intlZone(zone: string): string {
+export function intlZone(zone: string): string {
 	const fixed = /^UTC([+-])(\d{1,2})(?::(\d\d))?$/.exec(zone);
 	return fixed ? `${fixed[1]}${fixed[2].padStart(2, '0')}:${fixed[3] ?? '00'}` : zone;
 }

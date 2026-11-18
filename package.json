@@ -24,6 +24,7 @@
 		"immich:apply": "node --env-file-if-exists=.env scripts/immich-apply.ts",
 		"immich:revert": "node --env-file-if-exists=.env scripts/immich-revert.ts",
 		"immich:plan-duplicates": "node --env-file-if-exists=.env scripts/immich-plan-duplicates.ts",
+		"immich:plan-date-gaps": "node --env-file-if-exists=.env scripts/immich-plan-date-gaps.ts",
 		"immich:resolve-duplicates": "node --env-file-if-exists=.env scripts/immich-resolve-duplicates.ts",
 		"immich:restore-duplicates": "node --env-file-if-exists=.env scripts/immich-restore-duplicates.ts",
 		"immich:plan-partner-copies": "node --env-file-if-exists=.env scripts/immich-plan-partner-copies.ts",

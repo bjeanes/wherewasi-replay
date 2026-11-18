@@ -143,6 +143,36 @@ Planning needs an API key with `asset.read` and `duplicate.read`. Resolving
 also needs `duplicate.delete` and `asset.delete`, and restoring needs
 `asset.delete`.
 
+### Duplicates with dates far apart
+
+The duplicates plan sets aside a group whose dates are further apart than a
+timezone can explain. Most of these groups are still copies of one photo. If
+a copy doesn't have the camera's date, Immich falls back to the file's date,
+which can be years later, when the copy was exported or uploaded. Since a
+copy can't be older than the photo, the earliest date is usually right.
+
+```sh
+npm run immich:plan-date-gaps                         # writes two plans, lists what it set aside
+npm run immich:apply -- date-gaps-…-dates.json --write
+npm run immich:resolve-duplicates -- date-gaps-…-duplicates.json --write
+```
+
+The first plan gives the photo being kept the date and zone of its earliest
+copy. The second resolves the group. Please apply the first before the
+second, since resolving the group trashes the copy whose date it needs.
+
+The photo kept is chosen as for the duplicates plan. The plan also sets
+aside a group for the same reasons, apart from the check for different
+shots. In its place, it sets aside a group:
+
+- whose earliest date looks like a camera's default, such as 1 January, or
+  is before 1995;
+- whose copies have different aspect ratios, or come from different
+  cameras, since they're probably different photos.
+
+As with a camera's clock, `immich:revert` can't undo a date given to a photo
+that had no zone before.
+
 ### A partner's copies
 
 Partner sharing in Google Photos can copy a partner's photos into your own
