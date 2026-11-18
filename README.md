@@ -227,6 +227,76 @@ plan (see above). The plan keeps each photo's original time.
 Planning needs an API key with `asset.read` and `user.read`. Applying also
 needs `asset.update`.
 
+### Times across the library
+
+Outside the trip, a camera's clock could be on any zone: where you lived,
+somewhere you'd been, or whatever a Canon was set to. Immich, and copies
+that came back from Google, often guessed wrong. This plan works out each
+photo's moment and zone from what its file says, such as its GPS time or a
+Canon's zone setting, which Immich's API doesn't expose.
+
+So, first read the files with exiftool. The paths it writes need to match
+Immich's, so run it where the library is at the same path as it is for
+Immich, such as in a container with the library mounted at `/data/library`:
+
+```sh
+exiftool -csv -r -n -ext jpg -ext jpeg -ext heic \
+  -Model -DateTimeOriginal -OffsetTimeOriginal -GPSDateTime -GPSLatitude \
+  -GPSLongitude -TimeZone -DaylightSavings /data/library > library-times.csv
+```
+
+Then write a config with where you lived, and anything you remember about a
+camera's clock, by its model:
+
+```json
+{
+	"since": "2005-07-01",
+	"homes": [
+		{ "from": "2005-07-01", "zone": "Europe/London" },
+		{ "from": "2011-03-01", "zone": "America/Toronto" }
+	],
+	"clocks": [
+		{ "model": "DMC-LX3", "from": "2010-03-20", "to": "2010-06-06", "offsetHours": 10 },
+		{ "model": "FinePix E500", "from": "2005-07-01", "to": "2006-01-01", "zone": "Europe/Paris" }
+	]
+}
+```
+
+```sh
+npm run immich:plan-library-times -- library-times.csv library-times.json
+npm run immich:apply -- plan.json --write
+```
+
+For each photo, the planner takes the strongest clue about its camera's
+clock:
+
+1. the offset the camera wrote, its GPS time, or for a phone, where it was
+   taken, since a phone sets its clock from the network;
+2. the clock as you remember it, from the config;
+3. the zone the camera was set to, if the model's photos with a GPS time
+   show how to read it;
+4. the same model's clock, where measurements on either side agree and are
+   under 180 days apart, or where a single measurement is within 30 days;
+5. otherwise, the time where you lived.
+
+Since a phone's clock follows it around, the planner doesn't fill one in
+from its neighbours. Nor does it for photos without a model, which could be
+from any camera.
+
+The zone comes from where the photo was taken, or else the nearest photo
+within 12 hours that has a location. Without either, the planner keeps the
+zone Immich has, or failing that, uses home.
+
+The planner sets aside a photo on home time if it, or another photo taken
+within 12 hours, was somewhere else. It also sets aside a photo between two
+measurements that disagree, since the clock changed in between. Finally, it
+sets aside a photo that would move by more than a day, since its camera's
+date may be wrong. It leaves alone photos from before `since`, other
+people's, and videos.
+
+Planning needs an API key with `asset.read` and `user.read`. Applying also
+needs `asset.update`.
+
 ## Uploading the old app's photos
 
 Some photos only survive in the old app, which kept them on S3. Since they

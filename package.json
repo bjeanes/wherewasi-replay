@@ -29,6 +29,7 @@
 		"immich:plan-partner-copies": "node --env-file-if-exists=.env scripts/immich-plan-partner-copies.ts",
 		"immich:plan-missed-copies": "node --env-file-if-exists=.env scripts/immich-plan-missed-copies.ts",
 		"immich:plan-camera-clock": "node --env-file-if-exists=.env scripts/immich-plan-camera-clock.ts",
+		"immich:plan-library-times": "node --env-file-if-exists=.env scripts/immich-plan-library-times.ts",
 		"immich:trash-copies": "node --env-file-if-exists=.env scripts/immich-trash-copies.ts",
 		"immich:restore-copies": "node --env-file-if-exists=.env scripts/immich-restore-copies.ts",
 		"stage:legacy-photos": "node --env-file-if-exists=.env scripts/stage-legacy-photos.ts"
