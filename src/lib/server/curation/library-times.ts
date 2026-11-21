@@ -16,11 +16,18 @@ const FURTHEST_MOVE_MS = 26 * HOUR_MS; // from UTC-12 to UTC+14
 const SAME_MOMENT_MS = 1000;
 // Phones set their clocks from the network, so they're on local time.
 const PHONE = /iphone|ipad|pixel|nexus|galaxy|^sm-|htc|moto/i;
+// Names a phone or app gives a photo as it's taken, on local time.
+const NAMED_AT = [
+	/BURST(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/, // Pixel bursts
+	/^(\d{4})-(\d\d)-(\d\d) (\d\d)\.(\d\d)\.(\d\d)/, // Dropbox's camera uploads
+	/^(?:IMG|PANO)_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)/ // Android cameras
+];
 
 export interface ExifTimes {
 	path: string;
 	model: string;
 	clock: number; // the camera's clock, as if it were UTC
+	fromName: boolean; // the clock is the time in the file's name, as it has no date
 	offsetMinutes: number | null; // OffsetTimeOriginal
 	cameraZoneMinutes: number | null; // the zone a Canon was set to
 	cameraDstMinutes: number | null;
@@ -79,7 +86,8 @@ export function parseExifCsv(text: string): ExifTimes[] {
 	return lines.flatMap((line) => {
 		const fields = splitCsv(line);
 		const field = (index: number) => (index < 0 ? undefined : fields[index]);
-		const clock = exifTime(field(taken));
+		const dated = exifTime(field(taken));
+		const clock = dated ?? nameTime(fields[path]);
 		if (clock === null) return [];
 		const lat = number(field(latitude));
 		const lng = number(field(longitude));
@@ -88,6 +96,7 @@ export function parseExifCsv(text: string): ExifTimes[] {
 				path: fields[path],
 				model: field(model) ?? '',
 				clock,
+				fromName: dated === null,
 				offsetMinutes: offsetMinutes(field(offset)),
 				cameraZoneMinutes: number(field(cameraZone)),
 				cameraDstMinutes: number(field(cameraDst)),
@@ -114,10 +123,11 @@ export function planLibraryTimes(
 			.filter((asset) => asset.ownerId === owner && !asset.isTrashed && asset.type === 'IMAGE')
 			.map((asset) => [asset.originalPath, asset])
 	);
-	const photos: Evidence[] = exif.flatMap((each) => {
+	const all: Evidence[] = exif.flatMap((each) => {
 		const asset = byPath.get(each.path);
 		return asset?.exifInfo?.dateTimeOriginal ? [{ exif: each, asset }] : [];
 	});
+	const photos = all.filter((photo) => !photo.exif.fromName);
 	const since = config.since ? Date.parse(config.since) : -Infinity;
 	photos.sort((a, b) => a.exif.clock - b.exif.clock);
 
@@ -174,11 +184,72 @@ export function planLibraryTimes(
 			continue;
 		}
 
-		const change = changeFor(photo);
+		const change = changeFor(photo.asset, moment(photo), photo.zone, photo.how!);
+		if (change) plan.changes.push(change);
+	}
+
+	for (const photo of all.filter((each) => each.exif.fromName)) {
+		if (photo.exif.clock < since) continue;
+		const corrected = correctedByName(photo, anchors, config);
+		if (typeof corrected === 'string') {
+			setAside(photo, corrected);
+			continue;
+		}
+		const change = changeFor(photo.asset, corrected.taken, corrected.zone, corrected.how);
 		if (change) plan.changes.push(change);
 	}
 
 	return plan;
+}
+
+// When a file has no date, Immich takes its time from somewhere less reliable,
+// such as when it was copied. It may still have the right moment or the right
+// local time, with the wrong zone. The time in the name shows which to keep.
+// Unlike the main pass, this doesn't fall back to Immich's zone, since that's
+// the part most likely to be wrong.
+function correctedByName(
+	photo: Evidence,
+	anchors: Evidence[],
+	config: LibraryTimesConfig
+): { taken: number; zone: string; how: string } | string {
+	const { dateTimeOriginal, timeZone, latitude, longitude } = photo.asset.exifInfo!;
+	const current = Date.parse(dateTimeOriginal!);
+	const lat = photo.exif.latitude ?? latitude ?? null;
+	const lng = photo.exif.longitude ?? longitude ?? null;
+	const position = located(lat, lng) ? tzLookup(lat!, lng!) : undefined;
+
+	// Immich reads a time without a zone as UTC.
+	const wallClock = current + (timeZone ? offsetIn(timeZone, current) : 0);
+	if (Math.abs(wallClock - photo.exif.clock) <= CLOCK_DRIFT_MS) {
+		const takenIn = (zone: string) => wallClock - onZoneTime(zone, wallClock);
+		// Immich's moment may be most of a day out, so each zone near the local
+		// time is tried, from UTC-12 to UTC+14, and kept if the photos near its
+		// own moment agree. Home is kept if none are near its moment.
+		const home = homeAt(config, wallClock);
+		const tried = new Set([
+			...[-14, -1, 12].flatMap((hours) => zonesNear(anchors, wallClock + hours * HOUR_MS)),
+			...(home ? [home] : [])
+		]);
+		const nearby = position
+			? [position]
+			: [...tried].filter((zone) => {
+					const nearest = nearestZone(anchors, takenIn(zone));
+					return nearest === zone || (zone === home && nearest === undefined);
+				});
+		if (nearby.length !== 1) return "couldn't tell where it was taken";
+		return {
+			taken: takenIn(nearby[0]),
+			zone: nearby[0],
+			how: "the time in its name, matching Immich's local time"
+		};
+	}
+
+	const zone = position ?? nearestZone(anchors, current) ?? homeAt(config, current);
+	if (!zone) return 'before the first home';
+	if (Math.abs(current + offsetIn(zone, current) - photo.exif.clock) <= CLOCK_DRIFT_MS) {
+		return { taken: current, zone, how: "the time in its name, matching Immich's moment" };
+	}
+	return "the time in its name matches neither Immich's local time nor its moment";
 }
 
 function measure(photo: Evidence): void {
@@ -333,21 +404,25 @@ function moment(photo: Evidence): number {
 
 // Only planned where Immich has a different moment, or a zone with a different
 // offset at that moment.
-function changeFor(photo: Evidence): Change | undefined {
-	const { dateTimeOriginal, timeZone } = photo.asset.exifInfo!;
-	const taken = moment(photo);
+function changeFor(
+	asset: AssetResponseDto,
+	taken: number,
+	zone: string,
+	how: string
+): Change | undefined {
+	const { dateTimeOriginal, timeZone } = asset.exifInfo!;
 	const current = Date.parse(dateTimeOriginal!);
 	const sameMoment = Math.abs(current - taken) < SAME_MOMENT_MS;
-	const sameOffset = timeZone != null && offsetIn(timeZone, taken) === offsetIn(photo.zone!, taken);
+	const sameOffset = timeZone != null && offsetIn(timeZone, taken) === offsetIn(zone, taken);
 	if (sameMoment && sameOffset) return undefined;
 	return {
-		assetId: photo.asset.id,
+		assetId: asset.id,
 		before: { dateTimeOriginal, timeZone: timeZone ?? null },
 		after: {
-			dateTimeOriginal: localTime(taken, intlZone(photo.zone!)),
-			timeZone: photo.zone!
+			dateTimeOriginal: localTime(taken, intlZone(zone)),
+			timeZone: zone
 		},
-		reason: photo.how!
+		reason: how
 	};
 }
 
@@ -384,6 +459,18 @@ function exifTime(text: string | undefined): number | null {
 	if (!match) return null;
 	const [, year, month, day, hour, minute, second] = match.map(Number);
 	return Date.UTC(year, month - 1, day, hour, minute, second);
+}
+
+function nameTime(path: string): number | null {
+	const name = path.slice(path.lastIndexOf('/') + 1);
+	const match = NAMED_AT.map((pattern) => pattern.exec(name)).find((each) => each !== null);
+	if (!match) return null;
+	const [, year, month, day, hour, minute, second] = match.map(Number);
+	const time = Date.UTC(year, month - 1, day, hour, minute, second);
+	// Date.UTC rolls a day or month that's out of range over into the next.
+	const date = new Date(time);
+	const real = date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+	return real && hour < 24 && minute < 60 && second < 60 ? time : null;
 }
 
 function offsetMinutes(text: string | undefined): number | null {

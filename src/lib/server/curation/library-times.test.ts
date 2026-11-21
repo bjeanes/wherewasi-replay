@@ -28,6 +28,7 @@ function photo(
 			path,
 			model: 'DMC-LX3',
 			clock: Date.parse(`${clock}Z`),
+			fromName: false,
 			offsetMinutes: null,
 			cameraZoneMinutes: null,
 			cameraDstMinutes: null,
@@ -67,6 +68,9 @@ describe('parseExifCsv', () => {
 			'SourceFile,Model,DateTimeOriginal,SubSecTimeOriginal,OffsetTimeOriginal,GPSDateTime,GPSLatitude,GPSLongitude,TimeZone,DaylightSavings',
 			'"/data/library/a, b.jpg",Pixel,2019:12:20 22:13:36,225,+11:00,2019:12:20 11:12:40Z,-37.79,144.99,,',
 			'/data/library/c.jpg,Canon EOS REBEL T4i,2012:12:13 21:38:49,00,,,0,0,-300,60',
+			'/data/library/2012-07-31 19.05.26.jpg,,,,,,39.74,-104.99,,',
+			'/data/library/IMG_1234.jpg,,,,,,,,,',
+			'/data/library/IMG_20081399_120000.jpg,,,,,,,,,',
 			'/data/library/d.mov,,,,,,,,,'
 		].join('\n');
 
@@ -75,6 +79,7 @@ describe('parseExifCsv', () => {
 				path: '/data/library/a, b.jpg',
 				model: 'Pixel',
 				clock: Date.parse('2019-12-20T22:13:36Z'),
+				fromName: false,
 				offsetMinutes: 660,
 				cameraZoneMinutes: null,
 				cameraDstMinutes: null,
@@ -86,12 +91,25 @@ describe('parseExifCsv', () => {
 				path: '/data/library/c.jpg',
 				model: 'Canon EOS REBEL T4i',
 				clock: Date.parse('2012-12-13T21:38:49Z'),
+				fromName: false,
 				offsetMinutes: null,
 				cameraZoneMinutes: -300,
 				cameraDstMinutes: 60,
 				gpsTime: null,
 				latitude: null,
 				longitude: null
+			},
+			{
+				path: '/data/library/2012-07-31 19.05.26.jpg',
+				model: '',
+				clock: Date.parse('2012-07-31T19:05:26Z'),
+				fromName: true,
+				offsetMinutes: null,
+				cameraZoneMinutes: null,
+				cameraDstMinutes: null,
+				gpsTime: null,
+				latitude: 39.74,
+				longitude: -104.99
 			}
 		]);
 	});
@@ -344,5 +362,154 @@ describe('planLibraryTimes', () => {
 		trashed.asset.isTrashed = true;
 
 		expect(plan([theirs, trashed])).toMatchObject({ changes: [], setAside: [] });
+	});
+});
+
+describe('planLibraryTimes, for a file without a date', () => {
+	function named(
+		name: string,
+		immich: { dateTimeOriginal: string; timeZone: string | null },
+		at = {}
+	) {
+		const clock = /(\d{4})-?(\d\d)-?(\d\d)[ _]?(\d\d)\.?(\d\d)\.?(\d\d)/.exec(name)!;
+		const [, year, month, day, hour, minute, second] = clock;
+		return photo(
+			name,
+			`${year}-${month}-${day}T${hour}:${minute}:${second}`,
+			{ model: '', fromName: true, ...at },
+			immich
+		);
+	}
+
+	it("keeps Immich's local time when the name matches it, and corrects the zone", () => {
+		const { changes } = plan([
+			named(
+				'2012-07-31 19.05.26.jpg',
+				{ dateTimeOriginal: '2012-07-31T09:05:26+00:00', timeZone: 'UTC+10' },
+				DENVER
+			)
+		]);
+
+		expect(changes).toEqual([
+			{
+				assetId: '2012-07-31 19.05.26.jpg',
+				before: { dateTimeOriginal: '2012-07-31T09:05:26+00:00', timeZone: 'UTC+10' },
+				after: { dateTimeOriginal: '2012-07-31T19:05:26-06:00', timeZone: 'America/Denver' },
+				reason: "the time in its name, matching Immich's local time"
+			}
+		]);
+	});
+
+	it("keeps Immich's moment when the name matches it in the zone of a photo nearby", () => {
+		const burst = named('00001IMG_00001_BURST20120731190526.jpg', {
+			dateTimeOriginal: '2012-08-01T01:05:27+00:00',
+			timeZone: 'UTC+10'
+		});
+		const phone = photo('phone', '2012-07-31T18:00:00', { model: 'iPhone', ...DENVER });
+
+		expect(plan([burst, phone]).changes.find((c) => c.assetId === burst.asset.id)).toEqual({
+			assetId: burst.asset.id,
+			before: { dateTimeOriginal: '2012-08-01T01:05:27+00:00', timeZone: 'UTC+10' },
+			after: { dateTimeOriginal: '2012-07-31T19:05:27-06:00', timeZone: 'America/Denver' },
+			reason: "the time in its name, matching Immich's moment"
+		});
+	});
+
+	it('otherwise takes the zone to be home', () => {
+		const { changes } = plan([
+			named('IMG_20080601_120000.jpg', {
+				dateTimeOriginal: '2008-06-01T01:00:00+00:00',
+				timeZone: 'UTC+11'
+			})
+		]);
+
+		expect(changes[0].after).toEqual({
+			dateTimeOriginal: '2008-06-01T12:00:00+10:00',
+			timeZone: 'Australia/Brisbane'
+		});
+	});
+
+	it('sets aside a photo whose name matches neither, and never uses the time in the name', () => {
+		const { changes, setAside } = plan([
+			named('IMG_20080601_120000.jpg', {
+				dateTimeOriginal: '2008-06-03T12:00:00+00:00',
+				timeZone: 'UTC+10'
+			})
+		]);
+
+		expect(changes).toEqual([]);
+		expect(setAside.map((aside) => aside.reason)).toEqual([
+			"the time in its name matches neither Immich's local time nor its moment"
+		]);
+	});
+
+	it("reads a time without Immich's zone as UTC", () => {
+		const { changes } = plan([
+			named(
+				'2012-07-31 19.05.26.jpg',
+				{ dateTimeOriginal: '2012-07-31T19:05:26+00:00', timeZone: null },
+				DENVER
+			)
+		]);
+
+		expect(changes[0].after).toEqual({
+			dateTimeOriginal: '2012-07-31T19:05:26-06:00',
+			timeZone: 'America/Denver'
+		});
+	});
+
+	it('looks for photos nearby around the moment each zone gives', () => {
+		const burst = named('00001IMG_00001_BURST20080731190526.jpg', {
+			dateTimeOriginal: '2008-07-31T09:05:26+00:00',
+			timeZone: 'UTC+10'
+		});
+		// Near the moment on Denver's time, and on home's, which rules home out.
+		const after = photo('after', '2008-07-31T23:00:00', { model: 'iPhone', ...DENVER });
+		const before = photo('before', '2008-07-30T21:00:00', { model: 'iPhone', ...DENVER });
+
+		expect(
+			plan([burst, after, before]).changes.find((c) => c.assetId === burst.asset.id)?.after
+		).toEqual({
+			dateTimeOriginal: '2008-07-31T19:05:26-06:00',
+			timeZone: 'America/Denver'
+		});
+	});
+
+	it('leaves alone photos from before `since`', () => {
+		const old = named('IMG_20080601_120000.jpg', {
+			dateTimeOriginal: '2008-06-01T01:00:00+00:00',
+			timeZone: 'UTC+11'
+		});
+
+		expect(plan([old], { since: '2009-01-01' })).toMatchObject({ changes: [], setAside: [] });
+	});
+
+	it('sets aside a photo that fits more than one zone, such as home before a trip', () => {
+		const burst = named('00001IMG_00001_BURST20080730120000.jpg', {
+			dateTimeOriginal: '2008-07-30T12:00:00+00:00',
+			timeZone: null
+		});
+		const phone = photo('phone', '2008-07-30T18:00:00', { model: 'iPhone', ...DENVER });
+
+		expect(plan([burst, phone]).setAside).toEqual([
+			{ assetId: burst.asset.id, reason: "couldn't tell where it was taken" }
+		]);
+	});
+
+	it('tries zones just ahead of UTC too', () => {
+		const burst = named('00001IMG_00001_BURST20120731120000.jpg', {
+			dateTimeOriginal: '2012-07-31T02:00:00+00:00',
+			timeZone: 'UTC+10'
+		});
+		const phone = photo('phone', '2012-07-31T12:00:00', {
+			model: 'iPhone',
+			latitude: 51.51,
+			longitude: -0.13
+		});
+
+		expect(plan([burst, phone]).changes.find((c) => c.assetId === burst.asset.id)?.after).toEqual({
+			dateTimeOriginal: '2012-07-31T12:00:00+01:00',
+			timeZone: 'Europe/London'
+		});
 	});
 });

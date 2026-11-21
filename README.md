@@ -324,6 +324,18 @@ sets aside a photo that would move by more than a day, since its camera's
 date may be wrong. It leaves alone photos from before `since`, other
 people's, and videos.
 
+Some files don't have a date at all, such as a Pixel's bursts, or copies
+from an app that stripped the date. Immich then takes the time from the
+file itself, such as when it was copied. It may still have the right moment
+or the right local time, but often with the wrong zone. When the file's name
+holds the time the photo was taken, as a phone's often does, the planner
+uses the name to tell which of the two to keep. It uses the name only as a
+check, since a burst's name gives the time the burst started rather than
+each frame's. The zone comes from the same places as above, except that it
+falls back to home rather than Immich's zone, since that's the part most
+likely to be wrong. The planner sets aside a photo whose name matches
+neither.
+
 Planning needs an API key with `asset.read` and `user.read`. Applying also
 needs `asset.update`.
 
