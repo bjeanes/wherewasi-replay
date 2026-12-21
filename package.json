@@ -60,6 +60,6 @@
 		"vitest": "^4.1.8"
 	},
 	"dependencies": {
-		"@immich/sdk": "~3.4.0"
+		"@immich/sdk": "~4.0.0"
 	}
 }
