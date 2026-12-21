@@ -61,28 +61,31 @@ export async function searchAssetsTaken({
 }: { takenAfter?: Date; takenBefore?: Date; albumIds?: string[] } = {}): Promise<
 	AssetResponseDto[]
 > {
-	// Pages can shift while assets are being added, repeating some across pages.
+	// If an asset's date changes mid-search, it can turn up twice or be missed.
 	const assets = new Map<string, AssetResponseDto>();
-	let page: number | null = 1;
+	let cursor: string | undefined;
 
-	while (page !== null) {
-		const current: number = page;
+	do {
+		const current = cursor;
 		const { assets: results } = await withRetries(() =>
 			searchAssets({
 				metadataSearchDto: {
-					takenAfter: takenAfter?.toISOString(),
-					takenBefore: takenBefore?.toISOString(),
-					albumIds,
+					filter: {
+						...((takenAfter || takenBefore) && {
+							takenAt: { gte: takenAfter?.toISOString(), lte: takenBefore?.toISOString() }
+						}),
+						...(albumIds && { albumIds: { all: albumIds } })
+					},
 					withExif: true,
 					withPeople: true,
 					size: PAGE_SIZE,
-					page: current
+					cursor: current
 				}
 			})
 		);
 		for (const asset of results.items) assets.set(asset.id, asset);
-		page = results.nextPage === null ? null : Number(results.nextPage);
-	}
+		cursor = results.nextCursor ?? undefined;
+	} while (cursor !== undefined);
 
 	return [...assets.values()];
 }
